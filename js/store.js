@@ -7,6 +7,7 @@ import {readiness} from "../engine/readiness.js";
 import {computeStats} from "../engine/stats.js";
 import {sanitizeChat, buildChatContext} from "../engine/chat.js";
 import {computeInsights, roundsDue} from "../engine/insights.js";
+import {computeGame, newRecords} from "../engine/game.js";
 import {applyReadiness, importGarminActivities, countManualCardio} from "../engine/auto.js";
 import {kindInfo, SPORTS, PICKABLE_SPORTS} from "../engine/catalog.js";
 import {todayISO, uuid, addDays, weekStart} from "../engine/dates.js";
@@ -135,6 +136,11 @@ export async function finishSession(id, log) {
   const sessions = state.sessions.filter(s => s.planId === p.id);
   let res = A.completeSession(p, sessions, id, log, today());
   await commit(res, {silent: true});
+  if (gameOn()) { // Spielelemente: neue Bestwerte und Level-Aufstiege direkt nach dem Training melden
+    try { const rest = state.sessions.filter(x => x.id !== id), nr = newRecords(rest, state.sessions, state.garmin), lv0 = computeGame({plan: activePlan(), sessions: rest, garmin: state.garmin, today: today()}).level.level, lv1 = getGame().level.level;
+      if (nr.length) { const p = nr[0]; toast(`Neuer Bestwert: ${p.label} ${String(p.value).replace(".", ",")} ${p.unit}`.trim()); }
+      if (lv1 > lv0) toast(`Level ${lv1} erreicht!`); } catch {}
+  }
   { const mc = countManualCardio(activePlan(), state.sessions.filter(x => x.planId === p.id), id, state.garmin.activities, today()); if (mc.sessions.length) await commit(mc, {silent: true}); if (mc.notes.length) toast(mc.notes[0]); }
   const s = state.sessions.find(x => x.id === id);
   const g = garminContext(s.date, s.sport);
@@ -232,6 +238,8 @@ export async function autoSync({force = false} = {}) {
 }
 
 /* ---------- Empfehlungen (ab 5 Einheiten, danach alle 5) ---------- */
+export const gameOn = () => !!state.settings.game;
+export const getGame = () => computeGame({plan: activePlan(), sessions: state.sessions, garmin: state.garmin, today: today()});
 export const doneCount = () => state.sessions.filter(s => s.status === "done").length;
 export const getInsights = () => computeInsights({sessions: state.sessions, garmin: state.garmin, plan: activePlan(), today: today()});
 export const insightsDue = () => activePlan() ? roundsDue(doneCount(), state.settings.insightsRound) : 0;

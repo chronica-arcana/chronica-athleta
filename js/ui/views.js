@@ -8,6 +8,7 @@ import {computeStats} from "../../engine/stats.js";
 import {computeAwards} from "../../engine/awards.js";
 import {InsightsList} from "./insights.js";
 import {ExcludeSheet} from "./session.js";
+import {GamePanel} from "./game.js";
 
 const weekOf = (plan, t) => Math.floor(diffDays(weekStart(t), weekStart(plan.startDate)) / 7);
 const phaseAt = (plan, idx) => plan.meta.phases.find(p => idx >= p.fromWeek && idx <= p.toWeek) || plan.meta.phases[plan.meta.phases.length - 1];
@@ -148,6 +149,7 @@ export function Progress({onWizard}) {
   const stat = (k, v, d) => html`<div class="stat"><div class="k">${k}</div><div class="v">${v}</div><div class="d">${d || "\u00a0"}</div></div>`;
   return html`<div class="screen stack gap-lg"><div><div class="eyebrow">${plan.title}</div><h1 style="margin-top:6px">Fortschritt</h1></div>
     <div class="cols"><div class="col stack gap-lg">
+      ${S.gameOn() ? html`<${GamePanel} />` : html`<div class="note row between"><span>Optional: Level, Wochen-Quests, Bestwerte und mehr.</span><button class="btn sm" onClick=${() => S.setSettings({game: true})}>Aktivieren</button></div>`}
       ${S.doneCount() >= 5 && html`<div class="section"><span class="label">Empfehlungen</span><${InsightsList} items=${S.getInsights()} /></div>`}
       <div class="card"><div class="stats">${stat("Einheiten", tot.count, `${tot.activeDays} ${tot.activeDays === 1 ? "aktiver Tag" : "aktive Tage"}`)}${stat("Trainingszeit", hours(tot.minutes), tot.longest ? "längste " + tot.longest + " Min" : "")}${stat("Distanz", tot.distance ? f1(tot.distance) + " km" : "–", "aus Logs und Garmin")}${stat("Serie", tot.streakDays, `${tot.streakWeeks} ${tot.streakWeeks === 1 ? "Woche" : "Wochen"} aktiv`)}</div></div>
       <div class="section"><span class="label">Letzte 4 Wochen</span><div class="list">
@@ -224,6 +226,7 @@ export function Profile({onWizard}) {
     <div class="section"><span class="label">Trainingspläne</span><div class="list">${st.plans.slice().sort((x, y) => (y.status === "active") - (x.status === "active") || y.startDate.localeCompare(x.startDate)).map(p => html`<${Row} title=${p.title} sub=${`${fmtDay(p.startDate)} – ${fmtDay(p.endDate)}`} right=${html`<span class=${"tag" + (p.status === "active" ? " good" : "")}>${p.status === "active" ? "aktiv" : "archiviert"}</span>`} onClick=${() => setManage(p)} />`)}
       ${!st.plans.length && html`<${Row} title="Kein Plan vorhanden" />`}<${Row} title="Neuen Plan erstellen" sub="Der aktive Plan wird archiviert, alle Pläne bleiben gespeichert" onClick=${onWizard} /></div></div>
     <div class="section"><span class="label">Garmin</span><${GarminCard} /></div>
+    <div class="section"><span class="label">Spielelemente</span><div class="card stack"><label class="check"><input type="checkbox" checked=${!!st.settings.game} onChange=${e => S.setSettings({game: e.target.checked})} /><span><div class="bold">Level, Quests und Bestwerte</div><div class="tiny muted">Optional: Erfahrungspunkte, Wochen-Quests, Serie mit Schonfrist, Bestwerte, Fähigkeiten und Saison unter Fortschritt.</div></span></label></div></div>
     <div class="section"><span class="label">Coach</span><div class="card stack"><label class="check"><input type="checkbox" checked=${st.settings.autoApply !== false} onChange=${e => S.setSettings({autoApply: e.target.checked})} /><span><div class="bold">Empfehlungen automatisch übernehmen</div><div class="small muted">Ziele und Umfang passen sich nach jedem Training an.</div></span></label>
       <p class="tiny muted">${S.aiAvailable() ? "KI aktiv. Beim Auswerten werden Trainingsdaten an den KI-Anbieter gesendet." : "Ohne Cloud-Konto arbeitet der Coach regelbasiert."}</p></div></div>
     <div class="section"><span class="label">Daten</span><div class="list"><${Row} title="Alle Trainingsdaten löschen" danger=${true} onClick=${() => setConfirm({type: "data"})} />${cloud && html`<${Row} title="Konto endgültig löschen" danger=${true} onClick=${() => setConfirm({type: "account"})} />`}</div></div>
