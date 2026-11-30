@@ -49,3 +49,21 @@ test("Saison: Phasen, Fortschritt, Event-Countdown", () => {
   const ev = {...st.plan, goal: {...st.plan.goal, event: {date: addDays(TODAY, 30)}}}; assert.equal(seasonOf(ev, TODAY).daysToEvent, 30);
   const all = computeGame({plan: st.plan, sessions: st.sessions, garmin: {daily: [], activities: []}, today: TODAY}); assert.ok(all.level.level === 1 && all.quests.length === 3 && all.season);
 });
+
+import {ROUTES, routeOf, journeyProgress, newStops, volumeEquivalent, liftEquivalent, fmtKg} from "../engine/journeys.js";
+test("Reisen: Fortschritt, Etappen und Ziel", () => {
+  assert.ok(ROUTES.every(r => r.stops.every((s, i, a) => s.km <= r.total && (i === 0 || s.km > a[i - 1].km)) && r.stops[r.stops.length - 1].km === r.total));
+  const c = routeOf("camino"), p = journeyProgress(c, 100); assert.deepEqual([p.reached.map(s => s.name), p.next.name, p.toNext], [["Roncesvalles", "Pamplona"], "Logroño", 58]);
+  assert.ok(journeyProgress(c, 780).finished && journeyProgress(c, 0).pct === 0); assert.equal(routeOf("gibtsnicht").id, "camino");
+  assert.deepEqual(newStops(c, 60, 160).map(s => s.name), ["Pamplona", "Logroño"]);
+});
+test("Gewichtsvergleiche", () => {
+  assert.equal(volumeEquivalent(50).item, null); assert.equal(volumeEquivalent(50).next.name, "ein Erwachsener");
+  const v = volumeEquivalent(12000); assert.equal(v.item, "ein Elefant"); assert.equal(v.count, 2);
+  assert.equal(liftEquivalent(60), "zwei Säcke Zement"); assert.equal(liftEquivalent(5), null); assert.equal(fmtKg(12500), "12,5 t"); assert.equal(fmtKg(800), "800 kg");
+});
+test("computeGame liefert Reise und Gewicht aus den echten Einheiten", () => {
+  const st = fresh(), s = [fake("2026-11-10", "run", {min: 60, km: 12}), fake("2026-11-12", "bike", {min: 60, km: 30, kind: "bike_easy"})];
+  const g = computeGame({plan: st.plan, sessions: s, garmin: {daily: [], activities: []}, today: TODAY, journeyId: "camino"});
+  assert.equal(g.journey.km, 42); assert.equal(g.route.id, "camino"); assert.equal(g.weight.volume, 0); assert.equal(g.weight.top, null);
+});

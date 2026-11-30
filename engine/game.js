@@ -3,6 +3,8 @@
 import {addDays, weekStart, diffDays} from "./dates.js";
 import {actualLoad} from "./adapt.js";
 import {kindInfo, EXERCISES} from "./catalog.js";
+import {computeStats} from "./stats.js";
+import {routeOf, journeyProgress, volumeEquivalent, liftEquivalent} from "./journeys.js";
 
 const done = sessions => sessions.filter(s => s.status === "done");
 const minutes = s => Number(s.log && s.log.durationMin) || s.durationMin || 0;
@@ -128,7 +130,7 @@ export function seasonOf(plan, today) {
 }
 
 /* ---------- Gesamt ---------- */
-export function computeGame({plan, sessions, garmin, today}) {
+export function computeGame({plan, sessions, garmin, today, journeyId}) {
   const all = sessions, d = done(all);
   let xp = d.reduce((a, s) => a + sessionXp(s), 0);
   const cur = weekStart(today), first = d.length ? weekStart(d.map(s => s.date).sort()[0]) : cur, pastQuests = []; let questXp = 0;
@@ -136,5 +138,7 @@ export function computeGame({plan, sessions, garmin, today}) {
   const quests = plan ? weekQuests(plan, all, cur) : [], curDone = quests.filter(q => q.done).length;
   questXp += curDone * QUEST_XP + (quests.length && curDone === quests.length ? QUEST_ALL_BONUS : 0);
   xp += questXp;
-  return {level: levelOf(xp), quests, questsDone: curDone, streak: streakWithShield(all, today), pbs: computePBs(all, garmin, today), skills: computeSkills(all, garmin, plan), season: seasonOf(plan, today)};
+  const stats = computeStats({sessions: all, garmin, today}), route = routeOf(journeyId), pbs = computePBs(all, garmin, today), top = pbs.filter(p => p.id.startsWith("ex_")).sort((a, b) => b.value - a.value)[0];
+  const weight = {volume: stats.strength.volume, equiv: volumeEquivalent(stats.strength.volume), top: top ? {name: top.label, kg: top.value, equiv: liftEquivalent(top.value)} : null};
+  return {route, journey: journeyProgress(route, stats.total.distance), weight, level: levelOf(xp), quests, questsDone: curDone, streak: streakWithShield(all, today), pbs, skills: computeSkills(all, garmin, plan), season: seasonOf(plan, today)};
 }
