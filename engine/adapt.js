@@ -388,7 +388,7 @@ export function completeSession(plan, sessions, id, log, today) {
   const {extraExercises, ...logRest} = log || {};
   if (Array.isArray(extraExercises) && extraExercises.length) { // beim Loggen hinzugefügte Übungen werden Teil der Einheit (Reihenfolge = Satz-Index im Log)
     const have = new Set((s.exercises || []).map(e => e.name));
-    const add = extraExercises.filter(e => e && e.name && !have.has(String(e.name))).slice(0, 8).map(e => ({name: String(e.name).slice(0, 60), type: ["weight", "reps", "time"].includes(e.type) ? e.type : "reps", cue: String(e.cue || "").slice(0, 200), sets: Math.max(1, Math.min(10, +e.sets || 3)), repMin: +e.repMin || 8, repMax: +e.repMax || 12, added: true}));
+    const add = extraExercises.filter(e => e && e.name && !have.has(String(e.name))).slice(0, 8).map(e => ({name: String(e.name).slice(0, 60), type: ["weight", "reps", "time", "cardio"].includes(e.type) ? e.type : "reps", sport: e.type === "cardio" && ["run", "bike"].includes(e.sport) ? e.sport : undefined, cue: String(e.cue || "").slice(0, 200), sets: e.type === "cardio" ? 1 : Math.max(1, Math.min(10, +e.sets || 3)), repMin: e.type === "cardio" ? 0 : +e.repMin || 8, repMax: e.type === "cardio" ? 0 : +e.repMax || 12, added: true}));
     if (add.length === extraExercises.length) s.exercises = [...(s.exercises || []), ...add];
     // bei Namenskonflikt keine Übernahme: die Satz-Indizes würden sonst verrutschen
   }

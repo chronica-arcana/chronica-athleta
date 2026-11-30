@@ -112,3 +112,11 @@ test("Beim Loggen hinzugefügte Übungen werden Teil der Einheit und analysiert"
   assert.ok(!("extraExercises" in done.log));
   const a = analyzeSession(res.plan, done, []); assert.ok(a.exercises.some(e => e.name === "Hip Thrust"));
 });
+
+test("Ausdauer-Übung (Joggen/Rad) beim Loggen: Zeit und Distanz, keine Sätze/Gewicht", () => {
+  const st = fresh(), s = st.sessions.find(x => x.exercises && x.exercises.length && x.status === "planned"), n = s.exercises.length;
+  const log = {durationMin: 60, rpe: 6, pain: 0, sets: {[n]: [{minutes: "30", km: "5.2"}]}, extraExercises: [{name: "Joggen (outdoor)", type: "cardio", sport: "run", sets: 1, repMin: 0, repMax: 0}]};
+  const res = completeSession(st.plan, st.sessions, s.id, log, s.date), done = res.sessions.find(x => x.id === s.id), ex = done.exercises[n];
+  assert.deepEqual([ex.type, ex.sport, ex.sets], ["cardio", "run", 1]);
+  const a = analyzeSession(res.plan, done, []); assert.ok(!a.exercises.some(e => e.name === "Joggen (outdoor)"), "keine Gewicht/Wdh.-Empfehlung");
+});

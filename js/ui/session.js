@@ -8,6 +8,9 @@ import {fmtShort, addDays, DAY_SHORT, dow, weekStart} from "../../engine/dates.j
 
 const ACTION = {increase_weight: ["Mehr Gewicht", "good"], increase_reps: ["Mehr Wiederholungen", "good"], hold: ["Halten", "warn"], reduce: ["Reduzieren", "bad"]};
 const targetText = ex => ex.type === "time" ? (ex.nextSeconds != null ? `${ex.nextSeconds} Sek.` : "–") : [ex.nextWeight != null ? `${fmtNum(ex.nextWeight)} kg` : "", ex.nextReps != null ? `${ex.nextReps} Wdh.` : ""].filter(Boolean).join(" × ") || "–";
+const exTag = e => e.type === "cardio" ? "Zeit & Distanz" : `${e.sets} × ${e.repMin}${e.repMax !== e.repMin ? "–" + e.repMax : ""}${e.type === "time" ? " Sek." : ""}`;
+const cardioText = l => { const x = Array.isArray(l) ? l[0] : null; return x ? [x.minutes ? x.minutes + " Min" : "", x.km ? String(x.km).replace(".", ",") + " km" : ""].filter(Boolean).join(" · ") : "Zeit und Distanz beim Loggen eintragen"; };
+const hasSet = x => x && (x.reps || x.seconds || x.minutes);
 const tgtLabel = t => t.seconds != null ? t.seconds + " Sek." : [t.weight != null ? fmtNum(t.weight) + " kg" : "", t.reps != null ? t.reps + " Wdh." : ""].filter(Boolean).join(" × ");
 const sportOptions = () => PICKABLE_SPORTS.map(s => ({value: s, label: SPORTS[s].label}));
 
@@ -44,18 +47,18 @@ export function LogSheet({session, onClose}) {
   const submit = async () => {
     setBusy(true);
     const base = (s.exercises || []).length, clean = {}, kept = [];
-    Object.entries(sets).forEach(([i, arr]) => { if (Number(i) < base) clean[i] = arr.filter(x => x && (x.reps || x.seconds)); });
-    extra.forEach((ex, k) => { const done = (sets[base + k] || []).filter(x => x && (x.reps || x.seconds)); if (done.length) { clean[base + kept.length] = done; kept.push({name: ex.name, type: ex.type, sets: Math.max(ex.sets, done.length), repMin: ex.repMin, repMax: ex.repMax, cue: ex.cue || "", added: true}); } });
+    Object.entries(sets).forEach(([i, arr]) => { if (Number(i) < base) clean[i] = arr.filter(hasSet); });
+    extra.forEach((ex, k) => { const done = (sets[base + k] || []).filter(hasSet); if (done.length) { clean[base + kept.length] = done; kept.push({name: ex.name, type: ex.type, sport: ex.sport, sets: Math.max(ex.sets, done.length), repMin: ex.repMin, repMax: ex.repMax, cue: ex.cue || "", added: true}); } });
     const log = {extraExercises: kept, durationMin: Number(dur) || s.durationMin, distanceKm: dist === "" ? null : Number(dist), avgHr: hr === "" ? null : Number(hr), rpe, pain, notes: notes.trim(), sets: clean, garminActivityId: garminId, addonDone: !!(s.addon && addonDone)};
     try { setResult(await S.finishSession(s.id, log)); clearDraft(s.id); } catch (e) { S.toast(e.message, "error"); }
     setBusy(false);
   };
   const allEx = [...(s.exercises || []), ...extra.map(e => ({...e, target: (plan && plan.meta.targets || {})[e.name]}))], base0 = (s.exercises || []).length;
   const exRows = allEx.map((ex, i) => { const t = ex.target; return html`<div class="ex stack tight" key=${i}>
-    <div class="row between"><div class="bold">${ex.name}${i >= base0 && html` <span class="tag">neu</span>`}</div><span class="tag">${ex.sets} × ${ex.repMin}${ex.repMax !== ex.repMin ? "–" + ex.repMax : ""}${ex.type === "time" ? " Sek." : ""}</span></div>
+    <div class="row between"><div class="bold">${ex.name}${i >= base0 && html` <span class="tag">neu</span>`}</div><span class="tag">${exTag(ex)}</span></div>
     ${t && html`<div class="target">Ziel: ${tgtLabel(t)}</div>`}
     <${ExerciseGuide} name=${ex.name} />
-    ${Array.from({length: ex.sets}, (_, j) => { const cur = (sets[i] || [])[j] || {};
+    ${ex.type === "cardio" ? html`<div class="grid2"><label class="field">Zeit (Min)<input type="number" inputmode="numeric" value=${((sets[i] || [])[0] || {}).minutes ?? ""} onInput=${e => setVal(i, 0, "minutes", e.target.value)} /></label><label class="field">Distanz (km)<input type="text" inputmode="decimal" value=${((sets[i] || [])[0] || {}).km ?? ""} onInput=${e => setVal(i, 0, "km", e.target.value.replace(",", "."))} /></label></div>` : Array.from({length: ex.sets}, (_, j) => { const cur = (sets[i] || [])[j] || {};
       return ex.type === "time" ? html`<div class="setgrid" key=${j}><span class="n">${j + 1}</span><input type="number" inputmode="numeric" placeholder=${t && t.seconds ? "Ziel " + t.seconds : "Sek."} value=${cur.seconds ?? ""} onInput=${e => setVal(i, j, "seconds", e.target.value)} /><span class="muted small">Sekunden</span></div>`
         : html`<div class="setgrid" key=${j}><span class="n">${j + 1}</span>${ex.type === "weight" ? html`<input type="text" inputmode="decimal" placeholder=${t && t.weight != null ? "Ziel " + fmtNum(t.weight) + " kg" : "kg"} value=${cur.weight ?? ""} onInput=${e => setVal(i, j, "weight", e.target.value)} />` : html`<span class="muted small">Körpergewicht</span>`}<input type="number" inputmode="numeric" placeholder=${t && t.reps != null ? "Ziel " + t.reps : "Wdh."} value=${cur.reps ?? ""} onInput=${e => setVal(i, j, "reps", e.target.value)} /></div>`; })}</div>`; });
   return html`<${Sheet} title=${result ? "Auswertung" : "Training loggen"} onClose=${onClose}>
@@ -69,7 +72,7 @@ export function LogSheet({session, onClose}) {
         ${s.sport !== "strength" && html`<label class="field">Distanz (km)<input type="text" inputmode="decimal" value=${dist} onInput=${e => setDist(e.target.value.replace(",", "."))} /></label>`}</div>
       ${s.sport !== "strength" && html`<label class="field">Ø Puls (optional)<input type="number" inputmode="numeric" value=${hr} onInput=${e => setHr(e.target.value)} /></label>`}`}
       <div class="stack tight"><span class="label">Übungen</span>${exRows.length > 0 && html`<div>${exRows}</div>`}
-        ${extra.length > 0 && html`<div class="row" style="flex-wrap:wrap;gap:6px">${extra.map((e, k) => html`<span class="row" style="gap:4px"><button class="btn sm" onClick=${() => setExtra(p => p.map((x, j) => j === k ? {...x, sets: x.sets + 1} : x))}>+ Satz ${e.name}</button><button class="btn ghost sm" aria-label=${"Entfernen " + e.name} onClick=${() => { setExtra(p => p.filter((_, j) => j !== k)); setSets(p => { const n = {}, b = (s.exercises || []).length; Object.entries(p).forEach(([i, v]) => { const ii = Number(i); if (ii < b + k) n[ii] = v; else if (ii > b + k) n[ii - 1] = v; }); return n; }); }}>Entfernen</button></span>`)}</div>`}
+        ${extra.length > 0 && html`<div class="row" style="flex-wrap:wrap;gap:6px">${extra.map((e, k) => html`<span class="row" style="gap:4px">${e.type !== "cardio" && html`<button class="btn sm" onClick=${() => setExtra(p => p.map((x, j) => j === k ? {...x, sets: x.sets + 1} : x))}>+ Satz ${e.name}</button>`}<button class="btn ghost sm" aria-label=${"Entfernen " + e.name} onClick=${() => { setExtra(p => p.filter((_, j) => j !== k)); setSets(p => { const n = {}, b = (s.exercises || []).length; Object.entries(p).forEach(([i, v]) => { const ii = Number(i); if (ii < b + k) n[ii] = v; else if (ii > b + k) n[ii - 1] = v; }); return n; }); }}>Entfernen</button></span>`)}</div>`}
         <button class="btn block" onClick=${() => setPicker(true)}><${Icon} name="plus" size=${16} /> Übung hinzufügen</button></div>
       ${picker && html`<${AddExerciseSheet} have=${allEx.map(e => e.name)} onClose=${() => setPicker(false)} onPick=${ex => { setExtra(p => [...p, ex]); setPicker(false); }} />`}
       ${s.addon && html`<label class="check"><input type="checkbox" checked=${addonDone} onChange=${e => setAddonDone(e.target.checked)} /><span>Kraft-Snack (${s.addon.minutes} Min) gemacht</span></label>`}
@@ -118,6 +121,7 @@ export function AvailabilitySheet({ws, onClose}) {
     <button class="btn primary block" disabled=${sel.length === 0} onClick=${async () => { await S.availability(ws, sel); onClose(); }}>Woche neu verteilen</button></div><//>`;
 }
 
+const CARDIO = [{name: "Joggen (outdoor)", sport: "run"}, {name: "Joggen (indoor)", sport: "run"}, {name: "Rad fahren (outdoor)", sport: "bike"}, {name: "Rad fahren (indoor)", sport: "bike"}];
 export function AddExerciseSheet({have, onPick, onClose}) {
   const plan = S.activePlan(), tier = EQUIPMENT_TIERS[(plan && plan.goal && plan.goal.equipment) || "gym"] ?? 2;
   const [q, setQ] = useState(""), [all, setAll] = useState(false), [custom, setCustom] = useState(""), [type, setType] = useState("weight");
@@ -126,6 +130,7 @@ export function AddExerciseSheet({have, onPick, onClose}) {
   const nm = custom.trim();
   return html`<${Sheet} title="Übung hinzufügen" onClose=${onClose}><div class="stack">
     <p class="muted small">Die Übung wird zu diesem Training gespeichert. Gewicht und Wiederholungen trägst du direkt ein.</p>
+    <div class="stack tight"><span class="label">Ausdauer (Zeit & Distanz)</span><div class="grid2">${CARDIO.filter(c => !have.includes(c.name) && c.name.toLowerCase().includes(q.trim().toLowerCase())).map(c => html`<button class="opt compact" onClick=${() => onPick({name: c.name, type: "cardio", sport: c.sport, sets: 1, repMin: 0, repMax: 0, cue: ""})}><span class="grow">${c.name}</span></button>`)}</div></div>
     <label class="field">Suchen<input type="text" value=${q} onInput=${e => setQ(e.target.value)} placeholder="z. B. Kreuzheben" /></label>
     <div class="list">${list.length ? list.map(e => html`<button class="li" onClick=${() => onPick(mk(e.name, e.type, e.cue))}><div class="grow"><div class="t">${e.name}</div><div class="s">${e.type === "weight" ? "mit Gewicht" : e.type === "time" ? "auf Zeit" : "Körpergewicht"}</div></div><span class="chev"><${Icon} name="plus" size=${16} /></span></button>`) : html`<div class="note">Keine passende Übung.</div>`}</div>
     ${!all && html`<button class="btn ghost sm" onClick=${() => setAll(true)}>Auch Übungen für anderes Equipment anzeigen</button>`}
@@ -185,7 +190,7 @@ export function SessionSheet({id, onClose}) {
     ${s.auto && html`<div class="note">Angepasst: ${s.auto.reason}</div>`}
     ${(s.blocks || []).map(b => html`<div class="block"><b>${b.label}</b><span>${b.text}</span></div>`)}
     ${(s.flow || []).length > 0 && html`<div class="stack tight"><span class="label">Ablauf</span><div>${s.flow.map(p => html`<div class="ex"><div class="row between"><div class="bold">${p.name}</div><span class="tag">${p.label}</span></div><div class="small muted">${p.cue}</div></div>`)}</div></div>`}
-    ${(s.exercises || []).length > 0 && html`<div class="stack tight"><span class="label">Übungen</span><div>${s.exercises.map(e => html`<div class="ex"><div class="row between"><div class="bold">${e.name}</div><span class="tag">${e.sets} × ${e.repMin}${e.repMax !== e.repMin ? "–" + e.repMax : ""}${e.type === "time" ? " Sek." : ""}</span></div><div class="small muted">${e.cue}</div>${e.target && html`<div class="target">Ziel: ${tgtLabel(e.target)}</div>`}<${ExerciseGuide} name=${e.name} /></div>`)}</div></div>`}
+    ${(s.exercises || []).length > 0 && html`<div class="stack tight"><span class="label">Übungen</span><div>${s.exercises.map((e, ei) => html`<div class="ex"><div class="row between"><div class="bold">${e.name}</div><span class="tag">${exTag(e)}</span></div><div class="small muted">${e.type === "cardio" ? cardioText(s.log && s.log.sets && s.log.sets[ei]) : e.cue}</div>${e.target && html`<div class="target">Ziel: ${tgtLabel(e.target)}</div>`}<${ExerciseGuide} name=${e.name} /></div>`)}</div></div>`}
     ${s.addon && s.addon.exercises && html`<div class="stack tight"><span class="label">Kraft-Snack · ${s.addon.minutes} Min</span><div>${s.addon.exercises.map(e => html`<div class="ex"><div class="bold">${e.name}</div><div class="small muted">${e.sets} × ${e.repMin}–${e.repMax} · ${e.cue}</div><${ExerciseGuide} name=${e.name} /></div>`)}</div></div>`}
     ${isDone && s.analysis && html`<${AnalysisCard} a=${s.analysis} sessionId=${s.id} />`}
     ${!skipped && html`<button class="btn primary block" onClick=${() => setSub("log")}>${isDone ? "Log ansehen oder ändern" : "Training loggen"}</button>`}
