@@ -120,3 +120,23 @@ test("Ausdauer-Übung (Joggen/Rad) beim Loggen: Zeit und Distanz, keine Sätze/G
   assert.deepEqual([ex.type, ex.sport, ex.sets], ["cardio", "run", 1]);
   const a = analyzeSession(res.plan, done, []); assert.ok(!a.exercises.some(e => e.name === "Joggen (outdoor)"), "keine Gewicht/Wdh.-Empfehlung");
 });
+
+import {countManualCardio} from "../engine/auto.js";
+import {computeStats} from "../engine/stats.js";
+test("Manuell eingetragenes Joggen/Rad zählt in Plan und Statistik, aber nicht doppelt neben Garmin", () => {
+  const st = fresh(), s = st.sessions.find(x => x.exercises && x.exercises.length && x.status === "planned"), n = s.exercises.length;
+  const log = {durationMin: 60, rpe: 6, pain: 0, sets: {[n]: [{minutes: "30", km: "5,2"}], [n + 1]: [{minutes: "45", km: "20"}]},
+    extraExercises: [{name: "Joggen (outdoor)", type: "cardio", sport: "run", sets: 1}, {name: "Rad fahren (indoor)", type: "cardio", sport: "bike", sets: 1}]};
+  const done = apply(st, completeSession(st.plan, st.sessions, s.id, log, s.date));
+  // ohne Garmin: beide zählen
+  const mc = countManualCardio(done.plan, done.sessions, s.id, [], s.date), all = apply(done, mc);
+  const extra = all.sessions.filter(x => x.status === "done" && x.id !== s.id && x.date === s.date && ["run", "bike"].includes(x.sport));
+  assert.equal(extra.length, 2); assert.deepEqual(extra.map(x => x.log.durationMin).sort(), [30, 45]);
+  const stats = computeStats({sessions: all.sessions, today: s.date}); assert.ok(stats.bySport.run.minutes >= 30 && stats.bySport.run.distance >= 5.2 && stats.bySport.bike.distance >= 20);
+  // zweimal aufrufen ändert nichts
+  assert.equal(countManualCardio(all.plan, all.sessions, s.id, [], s.date).sessions.length, 0);
+  // mit Garmin-Lauf am selben Tag: Lauf wird nicht doppelt gezählt, Rad schon
+  const g = [{id: "g1", date: s.date, type: "running", durationMin: 31}], mc2 = apply(done, countManualCardio(done.plan, done.sessions, s.id, g, s.date));
+  const sp = mc2.sessions.filter(x => x.status === "done" && x.id !== s.id && x.date === s.date).map(x => x.sport);
+  assert.deepEqual(sp, ["bike"]);
+});

@@ -54,4 +54,24 @@ export function importGarminActivities(plan, sessions, activities, today, sinceD
   }
   return {plan: cur.plan, sessions: [...touched.values()].map(x => cur.sessions.find(y => y.id === x.id) || x), removed: [], notes, count};
 }
+// Beim Loggen eingetragene Ausdauer-Übungen (Joggen/Rad, Zeit + Distanz) zählen als eigene erledigte Einheit in Plan, Statistik und Fortschritt.
+// Gibt es am selben Tag schon eine Garmin-Aktivität der Sportart, wird nichts doppelt gezählt (Garmin liefert die genaueren Werte).
+export function countManualCardio(plan, sessions, id, activities, today) {
+  const s = sessions.find(x => x.id === id), out = {plan, sessions: [], removed: [], notes: []};
+  if (!s || s.status !== "done" || !s.log || s.log.cardioCounted) return out;
+  let cur = {plan, sessions}; const touched = new Map();
+  (s.exercises || []).forEach((ex, i) => {
+    if (ex.type !== "cardio" || !["run", "bike"].includes(ex.sport)) return;
+    const e = Array.isArray(s.log.sets && s.log.sets[i]) ? s.log.sets[i][0] : null, minutes = Math.round(parseFloat(String(e && e.minutes).replace(",", "."))), km = parseFloat(String(e && e.km).replace(",", "."));
+    if (!(minutes > 0)) return;
+    if ((activities || []).some(a => a.date === s.date && sportOfActivity(a.type) === ex.sport)) { out.notes.push(`${ex.name}: Garmin hat an diesem Tag schon eine Aktivität, deshalb nicht doppelt gezählt.`); return; }
+    const res = addSession(cur.plan, cur.sessions, {date: s.date, kind: DEFAULT_KIND[ex.sport], minutes, done: true, source: "adhoc", log: {durationMin: minutes, distanceKm: Number.isFinite(km) && km > 0 ? km : null}}, today);
+    const added = res.sessions.find(x => !cur.sessions.some(y => y.id === x.id)); if (added) added.title = ex.name;
+    cur = merge(cur, res); res.sessions.forEach(x => touched.set(x.id, x));
+    out.notes.push(`${ex.name} (${minutes} Min${km > 0 ? ", " + String(km).replace(".", ",") + " km" : ""}) zählt jetzt in Plan und Statistik.`);
+  });
+  const mark = cur.sessions.find(x => x.id === id); if (mark) { const m2 = {...mark, log: {...mark.log, cardioCounted: true}}; cur = {...cur, sessions: cur.sessions.map(x => x.id === id ? m2 : x)}; touched.set(id, m2); }
+  out.plan = cur.plan; out.sessions = [...touched.values()].map(x => cur.sessions.find(y => y.id === x.id) || x);
+  return out;
+}
 export const DEFAULT_KIND = {run: "run_easy", bike: "bike_easy", swim: "swim_endurance", strength: "strength_full", football: "football_skills", climb: "climb_easy", cardio: "cardio_easy", mobility: "mobility", walk: "walk"};
