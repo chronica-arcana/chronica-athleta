@@ -2,7 +2,7 @@ import {html, useState, useEffect} from "../../vendor/preact-htm.js";
 import {loadDraft, saveDraft, clearDraft, hasContent} from "../drafts.js";
 import {Sheet, Seg, Icon, SportMark, INTENSITY_TXT, Option, Row, fmtNum} from "./common.js";
 import * as S from "../store.js";
-import {SPORTS, KINDS, kindInfo, kindsOfSport, PICKABLE_SPORTS} from "../../engine/catalog.js";
+import {SPORTS, KINDS, kindInfo, kindsOfSport, PICKABLE_SPORTS, EXERCISES, EQUIPMENT_TIERS} from "../../engine/catalog.js";
 import {exerciseGuide} from "../../engine/exercise-guide.js";
 import {fmtShort, addDays, DAY_SHORT, dow, weekStart} from "../../engine/dates.js";
 
@@ -35,20 +35,24 @@ export function LogSheet({session, onClose}) {
   const [dur, setDur] = useState(d0.dur ?? prev.durationMin ?? (fromGarmin ? Math.round(act.durationMin) : s.durationMin)), [dist, setDist] = useState(d0.dist ?? prev.distanceKm ?? (fromGarmin && act.distanceKm ? act.distanceKm : "")), [hr, setHr] = useState(d0.hr ?? prev.avgHr ?? (fromGarmin && act.avgHr ? act.avgHr : ""));
   const [rpe, setRpe] = useState(d0.rpe ?? prev.rpe ?? null), [pain, setPain] = useState(d0.pain !== undefined ? d0.pain : (prev.pain ?? (caution ? null : 0))), [notes, setNotes] = useState(d0.notes ?? prev.notes ?? "");
   const [sets, setSets] = useState(() => d0.sets || prev.sets || {}), [busy, setBusy] = useState(false), [result, setResult] = useState(null), [edit, setEdit] = useState(!act);
+  const [extra, setExtra] = useState(() => Array.isArray(d0.extra) ? d0.extra : []), [picker, setPicker] = useState(false);
   const [garminId, setGarminId] = useState(d0.garminId ?? prev.garminActivityId ?? (fromGarmin ? act.id : null)), [addonDone, setAddonDone] = useState(d0.addonDone ?? !!prev.addonDone);
   const restored = hasContent(draft);
   // Entwurf laufend speichern: nichts geht verloren, wenn das Fenster versehentlich geschlossen wird
-  useEffect(() => { if (!result) saveDraft(s.id, {dur, dist, hr, rpe, pain, notes, sets, garminId, addonDone}); }, [dur, dist, hr, rpe, pain, notes, sets, garminId, addonDone]);
+  useEffect(() => { if (!result) saveDraft(s.id, {dur, dist, hr, rpe, pain, notes, sets, garminId, addonDone, extra}); }, [dur, dist, hr, rpe, pain, notes, sets, garminId, addonDone, extra]);
   const setVal = (i, j, k, v) => setSets(p => { const arr = (p[i] || []).slice(); arr[j] = {...(arr[j] || {}), [k]: v}; return {...p, [i]: arr}; });
   const submit = async () => {
     setBusy(true);
-    const clean = {}; Object.entries(sets).forEach(([i, arr]) => { clean[i] = arr.filter(x => x && (x.reps || x.seconds)); });
-    const log = {durationMin: Number(dur) || s.durationMin, distanceKm: dist === "" ? null : Number(dist), avgHr: hr === "" ? null : Number(hr), rpe, pain, notes: notes.trim(), sets: clean, garminActivityId: garminId, addonDone: !!(s.addon && addonDone)};
+    const base = (s.exercises || []).length, clean = {}, kept = [];
+    Object.entries(sets).forEach(([i, arr]) => { if (Number(i) < base) clean[i] = arr.filter(x => x && (x.reps || x.seconds)); });
+    extra.forEach((ex, k) => { const done = (sets[base + k] || []).filter(x => x && (x.reps || x.seconds)); if (done.length) { clean[base + kept.length] = done; kept.push({name: ex.name, type: ex.type, sets: Math.max(ex.sets, done.length), repMin: ex.repMin, repMax: ex.repMax, cue: ex.cue || "", added: true}); } });
+    const log = {extraExercises: kept, durationMin: Number(dur) || s.durationMin, distanceKm: dist === "" ? null : Number(dist), avgHr: hr === "" ? null : Number(hr), rpe, pain, notes: notes.trim(), sets: clean, garminActivityId: garminId, addonDone: !!(s.addon && addonDone)};
     try { setResult(await S.finishSession(s.id, log)); clearDraft(s.id); } catch (e) { S.toast(e.message, "error"); }
     setBusy(false);
   };
-  const exRows = (s.exercises || []).map((ex, i) => { const t = ex.target; return html`<div class="ex stack tight" key=${i}>
-    <div class="row between"><div class="bold">${ex.name}</div><span class="tag">${ex.sets} × ${ex.repMin}${ex.repMax !== ex.repMin ? "–" + ex.repMax : ""}${ex.type === "time" ? " Sek." : ""}</span></div>
+  const allEx = [...(s.exercises || []), ...extra.map(e => ({...e, target: (plan && plan.meta.targets || {})[e.name]}))], base0 = (s.exercises || []).length;
+  const exRows = allEx.map((ex, i) => { const t = ex.target; return html`<div class="ex stack tight" key=${i}>
+    <div class="row between"><div class="bold">${ex.name}${i >= base0 && html` <span class="tag">neu</span>`}</div><span class="tag">${ex.sets} × ${ex.repMin}${ex.repMax !== ex.repMin ? "–" + ex.repMax : ""}${ex.type === "time" ? " Sek." : ""}</span></div>
     ${t && html`<div class="target">Ziel: ${tgtLabel(t)}</div>`}
     <${ExerciseGuide} name=${ex.name} />
     ${Array.from({length: ex.sets}, (_, j) => { const cur = (sets[i] || [])[j] || {};
@@ -64,7 +68,10 @@ export function LogSheet({session, onClose}) {
       ${(edit || !act) && html`<div class="grid2"><label class="field">Dauer (Min)<input type="number" inputmode="numeric" value=${dur} onInput=${e => setDur(e.target.value)} /></label>
         ${s.sport !== "strength" && html`<label class="field">Distanz (km)<input type="text" inputmode="decimal" value=${dist} onInput=${e => setDist(e.target.value.replace(",", "."))} /></label>`}</div>
       ${s.sport !== "strength" && html`<label class="field">Ø Puls (optional)<input type="number" inputmode="numeric" value=${hr} onInput=${e => setHr(e.target.value)} /></label>`}`}
-      ${exRows.length > 0 && html`<div class="stack tight"><span class="label">Übungen</span><div>${exRows}</div></div>`}
+      <div class="stack tight"><span class="label">Übungen</span>${exRows.length > 0 && html`<div>${exRows}</div>`}
+        ${extra.length > 0 && html`<div class="row" style="flex-wrap:wrap;gap:6px">${extra.map((e, k) => html`<span class="row" style="gap:4px"><button class="btn sm" onClick=${() => setExtra(p => p.map((x, j) => j === k ? {...x, sets: x.sets + 1} : x))}>+ Satz ${e.name}</button><button class="btn ghost sm" aria-label=${"Entfernen " + e.name} onClick=${() => { setExtra(p => p.filter((_, j) => j !== k)); setSets(p => { const n = {}, b = (s.exercises || []).length; Object.entries(p).forEach(([i, v]) => { const ii = Number(i); if (ii < b + k) n[ii] = v; else if (ii > b + k) n[ii - 1] = v; }); return n; }); }}>Entfernen</button></span>`)}</div>`}
+        <button class="btn block" onClick=${() => setPicker(true)}><${Icon} name="plus" size=${16} /> Übung hinzufügen</button></div>
+      ${picker && html`<${AddExerciseSheet} have=${allEx.map(e => e.name)} onClose=${() => setPicker(false)} onPick=${ex => { setExtra(p => [...p, ex]); setPicker(false); }} />`}
       ${s.addon && html`<label class="check"><input type="checkbox" checked=${addonDone} onChange=${e => setAddonDone(e.target.checked)} /><span>Kraft-Snack (${s.addon.minutes} Min) gemacht</span></label>`}
       <div class="stack tight"><span class="label">Anstrengung (RPE)</span><div class="rpe">${Array.from({length: 10}, (_, i) => html`<button class=${rpe === i + 1 ? "sel" : ""} onClick=${() => setRpe(i + 1)}>${i + 1}</button>`)}</div><p class="tiny muted">1 sehr leicht · 5 moderat · 8 sehr anstrengend · 10 maximal</p></div>
       <div class="stack tight"><span class="label">Schmerz / Beschwerden${caution ? "" : " (optional)"}</span><div class="rpe" style="grid-template-columns:repeat(11,1fr)">${Array.from({length: 11}, (_, i) => html`<button class=${pain === i ? "sel" : ""} onClick=${() => setPain(i)}>${i}</button>`)}</div><p class="tiny muted">0 = beschwerdefrei. Ohne Wert gibt es im vorsichtigen Modus keine Steigerung.</p></div>
@@ -109,6 +116,23 @@ export function AvailabilitySheet({ws, onClose}) {
     <p class="muted small">An welchen Tagen kannst du trainieren? ${sess.length} Einheit(en) sind noch offen. Wichtige Einheiten bleiben, weniger wichtige entfallen bei Platzmangel.</p>
     <div class="weekstrip">${days.map(d => html`<button class=${"wd" + (sel.includes(d.i) ? " sel" : "")} disabled=${d.past} style=${d.past ? "opacity:.35" : ""} onClick=${() => setSel(p => p.includes(d.i) ? p.filter(x => x !== d.i) : [...p, d.i])}><span>${d.d}</span><span class="n" style=${sel.includes(d.i) ? "background:var(--ink);color:var(--on-ink)" : ""}>${+d.date.slice(8)}</span></button>`)}</div>
     <button class="btn primary block" disabled=${sel.length === 0} onClick=${async () => { await S.availability(ws, sel); onClose(); }}>Woche neu verteilen</button></div><//>`;
+}
+
+export function AddExerciseSheet({have, onPick, onClose}) {
+  const plan = S.activePlan(), tier = EQUIPMENT_TIERS[(plan && plan.goal && plan.goal.equipment) || "gym"] ?? 2;
+  const [q, setQ] = useState(""), [all, setAll] = useState(false), [custom, setCustom] = useState(""), [type, setType] = useState("weight");
+  const mk = (name, t, cue) => ({name, type: t, sets: 3, repMin: t === "time" ? 20 : 8, repMax: t === "time" ? 40 : 12, cue: cue || ""});
+  const list = EXERCISES.filter(e => !have.includes(e.name) && (all || e.tier <= tier) && e.name.toLowerCase().includes(q.trim().toLowerCase()));
+  const nm = custom.trim();
+  return html`<${Sheet} title="Übung hinzufügen" onClose=${onClose}><div class="stack">
+    <p class="muted small">Die Übung wird zu diesem Training gespeichert. Gewicht und Wiederholungen trägst du direkt ein.</p>
+    <label class="field">Suchen<input type="text" value=${q} onInput=${e => setQ(e.target.value)} placeholder="z. B. Kreuzheben" /></label>
+    <div class="list">${list.length ? list.map(e => html`<button class="li" onClick=${() => onPick(mk(e.name, e.type, e.cue))}><div class="grow"><div class="t">${e.name}</div><div class="s">${e.type === "weight" ? "mit Gewicht" : e.type === "time" ? "auf Zeit" : "Körpergewicht"}</div></div><span class="chev"><${Icon} name="plus" size=${16} /></span></button>`) : html`<div class="note">Keine passende Übung.</div>`}</div>
+    ${!all && html`<button class="btn ghost sm" onClick=${() => setAll(true)}>Auch Übungen für anderes Equipment anzeigen</button>`}
+    <div class="stack tight"><span class="label">Eigene Übung</span>
+      <label class="field">Name<input type="text" maxlength="60" value=${custom} onInput=${e => setCustom(e.target.value)} /></label>
+      <${Seg} options=${[{value: "weight", label: "Gewicht"}, {value: "reps", label: "Körpergewicht"}, {value: "time", label: "Zeit"}]} value=${type} onChange=${setType} />
+      <button class="btn primary block" disabled=${nm.length < 2 || have.includes(nm)} onClick=${() => onPick(mk(nm, type))}>Eigene Übung hinzufügen</button></div></div><//>`;
 }
 
 export function ExerciseGuide({name}) {

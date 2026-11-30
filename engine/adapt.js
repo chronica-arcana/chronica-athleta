@@ -385,7 +385,14 @@ export function applyAnalysis(plan, sessions, sessionId, analysis, today) {
 
 export function completeSession(plan, sessions, id, log, today) {
   const w = work(plan, sessions), s = w.S.get(id); if (!s) return finish(w);
-  s.status = "done"; s.log = {...(s.log || {}), ...log, completedAt: new Date().toISOString()}; w.touch(id);
+  const {extraExercises, ...logRest} = log || {};
+  if (Array.isArray(extraExercises) && extraExercises.length) { // beim Loggen hinzugefügte Übungen werden Teil der Einheit (Reihenfolge = Satz-Index im Log)
+    const have = new Set((s.exercises || []).map(e => e.name));
+    const add = extraExercises.filter(e => e && e.name && !have.has(String(e.name))).slice(0, 8).map(e => ({name: String(e.name).slice(0, 60), type: ["weight", "reps", "time"].includes(e.type) ? e.type : "reps", cue: String(e.cue || "").slice(0, 200), sets: Math.max(1, Math.min(10, +e.sets || 3)), repMin: +e.repMin || 8, repMax: +e.repMax || 12, added: true}));
+    if (add.length === extraExercises.length) s.exercises = [...(s.exercises || []), ...add];
+    // bei Namenskonflikt keine Übernahme: die Satz-Indizes würden sonst verrutschen
+  }
+  s.status = "done"; s.log = {...(s.log || {}), ...logRest, completedAt: new Date().toISOString()}; w.touch(id);
   if (s.debtCounted) { s.debtCounted = false; w.P.meta.debt.strength = Math.max(0, (w.P.meta.debt.strength || 0) - 1); }
   rebalance(null, null, today, {_w: w});
   return finish(w);

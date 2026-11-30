@@ -17,6 +17,7 @@ der Rest der Woche rechnet sich automatisch neu.
 | **Dauerhafte Änderungen** | Per Coach-Chat oder Einheit → „Diese Art dauerhaft ersetzen“: Einheitsarten (z. B. Fußballtraining) bis zu einem Datum aus dem Plan nehmen; wird bei jeder Anpassung beachtet, unter Plan jederzeit entfernbar |
 | **Sportarten ausschließen** | Unter Plan → „Sportart ausschließen“ (oder per Coach-Chat): eine oder mehrere Sportarten für den ganzen Plan oder einen Zeitraum aus dem Plan nehmen; Einheiten werden ersetzt, Yoga entfällt, beim Entfernen der Regel kommt alles zurück. Neu: Bouldern / Klettern als Sportart (Technik- und Projekt-Einheiten, Garmin-Import) |
 | **Übungsanleitungen** | Zu jeder Kraftübung ein aufklappbares „So geht's“: benötigtes Material, Ausführung in Schritten, typische Fehler und ein Tipp (z. B. Rumänisches Kreuzheben) |
+| **Übungen beim Loggen hinzufügen** | Beim Training loggen lassen sich Übungen aus der Bibliothek (passend zu deinem Equipment) oder eigene Übungen ergänzen; sie werden mit Sätzen gespeichert, vom Coach ausgewertet und gehen in die Progression ein |
 | **Entwürfe** | Eingaben beim Loggen werden laufend gespeichert und nach versehentlichem Schließen wiederhergestellt |
 | **Garmin zuerst** | Dauer/Distanz alternativer Einheiten (Laufen, Rad …) werden aus den eigenen Garmin-Aktivitäten vorgeschlagen; nur Kraft wird manuell erfasst |
 | **Empfehlungen** | Nach mindestens 5 Einheiten (und danach alle 5) erscheint ein Pop-up mit gezielten Verbesserungen aus Verlauf und Garmin-Daten, optional mit KI-Fokus |

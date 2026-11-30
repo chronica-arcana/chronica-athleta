@@ -101,3 +101,14 @@ test("Chat-Regel nimmt ganze Sportarten und ein Startdatum an", () => {
   const out = sanitizeChat({reply: "ok", actions: [{type: "rule", label: "Laufen pausieren", sports: ["run", "unsinn"], from: addDays(TODAY, 7), until: addDays(TODAY, 30)}]}, TODAY);
   assert.deepEqual([out.actions[0].sports, out.actions[0].from], [["run"], addDays(TODAY, 7)]);
 });
+
+import {completeSession, analyzeSession} from "../engine/adapt.js";
+test("Beim Loggen hinzugefügte Übungen werden Teil der Einheit und analysiert", () => {
+  const st = fresh(), s = st.sessions.find(x => x.exercises && x.exercises.length && x.status === "planned"), n = s.exercises.length;
+  const log = {durationMin: 50, rpe: 6, pain: 0, sets: {0: [{reps: 10, weight: 20}], [n]: [{reps: 8, weight: 60}, {reps: 8, weight: 60}]},
+    extraExercises: [{name: "Hip Thrust", type: "weight", sets: 3, repMin: 8, repMax: 12}]};
+  const res = completeSession(st.plan, st.sessions, s.id, log, s.date), done = res.sessions.find(x => x.id === s.id);
+  assert.equal(done.exercises.length, n + 1); assert.equal(done.exercises[n].name, "Hip Thrust"); assert.ok(done.exercises[n].added);
+  assert.ok(!("extraExercises" in done.log));
+  const a = analyzeSession(res.plan, done, []); assert.ok(a.exercises.some(e => e.name === "Hip Thrust"));
+});
