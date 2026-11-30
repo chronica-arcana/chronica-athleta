@@ -120,10 +120,19 @@ const ENDPOINTS = {
   heartRate: date => ["/wellness-service/wellness/dailyHeartRate", {date}]
 };
 
+// Garmin erlaubt für die Tagesstatistiken nur kurze Zeiträume (längere liefern HTTP 400). Deshalb in Fenster von höchstens 14 Tagen aufteilen.
+const WINDOW_DAYS = 14;
+async function rangeGet(env, token, name, f, t) {
+  const wins = []; for (let a = new Date(f + "T00:00:00Z"); isoDay(a) <= t; a = new Date(a.getTime() + WINDOW_DAYS * 864e5)) { const b = new Date(Math.min(a.getTime() + (WINDOW_DAYS - 1) * 864e5, new Date(t + "T00:00:00Z").getTime())); wins.push([isoDay(a), isoDay(b)]); }
+  const rs = await Promise.all(wins.map(([a, b]) => gget(env, token, ...ENDPOINTS[name](a, b))));
+  const good = rs.filter(r => r.ok), bad = rs.find(r => !r.ok);
+  return {ok: good.length > 0, status: good.length ? 200 : bad ? bad.status : 0, data: good.flatMap(r => asList(r.data))};
+}
+
 export async function fetchPersonalData(token, from, to, env = process.env) {
   const f = isoDay(from), t = isoDay(to), report = {}, note = (name, r, n) => { const e = report[name] || (report[name] = {ok: 0, failed: 0, items: 0, lastStatus: null}); r.ok ? e.ok++ : e.failed++; e.items += n || 0; e.lastStatus = r.status; };
   const days = []; for (let d = new Date(from); isoDay(d) <= t; d = new Date(d.getTime() + 864e5)) days.push(isoDay(d));
-  const [acts, hrv, bb, stp, vo2, str] = await Promise.all([["activities", f, t], ["hrv", f, t], ["bodyBattery", f, t], ["steps", f, t], ["vo2max", f, t], ["stress", f, t]].map(async ([name, a, b]) => { const r = await gget(env, token, ...ENDPOINTS[name](a, b)); return {name, r}; }));
+  const [acts, hrv, bb, stp, vo2, str] = await Promise.all([["activities", f, t], ["hrv", f, t], ["bodyBattery", f, t], ["steps", f, t], ["vo2max", f, t], ["stress", f, t]].map(async ([name, a, b]) => { const r = name === "activities" ? await gget(env, token, ...ENDPOINTS[name](a, b)) : await rangeGet(env, token, name, a, b); return {name, r}; }));
   const activities = asList(acts.r.data).map(mapActivity).filter(Boolean); note("activities", acts.r, activities.length);
   const hrvParts = asList(hrv.r.data).map(mapHrv).filter(Boolean); note("hrv", hrv.r, hrvParts.length);
   const bbParts = asList(bb.r.data).map(mapBodyBattery).filter(Boolean); note("bodyBattery", bb.r, bbParts.length);

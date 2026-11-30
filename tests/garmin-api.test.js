@@ -25,6 +25,7 @@ async function setup() {
     log.dataCalls.push({path: p, query: Object.fromEntries(u.searchParams), auth: q.headers.authorization});
     if (flags.denyData || q.headers.authorization !== `Bearer ${TOKEN}`) { r.statusCode = 401; return r.end("{}"); }
     if (p === "/activitylist-service/activities/search/activities") return r.end(JSON.stringify([{activityId: 11, activityName: "Morgenlauf-GEHEIM", startTimeLocal: `${yesterday} 07:30:00`, activityType: {typeKey: "running"}, duration: 2700, distance: 8000, averageHR: 150, aerobicTrainingEffect: 3.1, activityTrainingLoad: 120}, {kaputt: true}]));
+    { const m = p.match(/\/(?:steps|stress)\/daily\/(\d{4}-\d{2}-\d{2})\/(\d{4}-\d{2}-\d{2})$/); if (m && (Date.parse(m[2]) - Date.parse(m[1])) / 864e5 >= 14) { r.statusCode = 400; return r.end("{}"); } } // echte Garmin-Grenze: längere Zeiträume liefern HTTP 400
     if (p.startsWith("/hrv-service/hrv/daily/")) return r.end(JSON.stringify({hrvSummaries: [{calendarDate: yesterday, lastNightAvg: 55, status: "balanced"}]}));
     if (p.startsWith("/usersummary-service/stats/stress/daily/")) return r.end(JSON.stringify([{calendarDate: yesterday, values: {overallStressLevel: 47.4}}]));
     if (p.startsWith("/usersummary-service/stats/steps/daily/")) return r.end(JSON.stringify([{calendarDate: yesterday, totalSteps: 11234, stepGoal: 10000}]));
@@ -207,4 +208,14 @@ test("Mapper: Schritte und VO2max (Laufen und Rad)", () => {
   assert.deepEqual(mapVo2({generic: {calendarDate: "2026-11-22", vo2MaxPreciseValue: 52.46, vo2MaxValue: 52}, cycling: {vo2MaxValue: 48.2}}), {date: "2026-11-22", vo2max: 52.5, vo2maxCycling: 48.2});
   assert.deepEqual(mapVo2({generic: {calendarDate: "2026-11-22", vo2MaxValue: 50}}), {date: "2026-11-22", vo2max: 50, vo2maxCycling: null});
   assert.equal(mapVo2({generic: {calendarDate: "2026-11-22"}}), null);
+});
+
+test("Sync über 30 Tage: Schritte und Stress werden in Fenster aufgeteilt (kein HTTP 400)", async () => {
+  const s = await setup(); try {
+    const r = await call(s.env, {body: {action: "connect", apiKey: USER_KEY}}); assert.equal(r.status, 200);
+    const sync = await call(s.env, {body: {action: "sync", days: 30}});
+    assert.equal(sync.status, 200); assert.equal(sync.body.report.steps.failed, 0); assert.equal(sync.body.report.stress.failed, 0);
+    const spans = s.log.dataCalls.filter(c => /stats\/(steps|stress)\/daily\//.test(c.path)).map(c => { const m = c.path.match(/(\d{4}-\d{2}-\d{2})\/(\d{4}-\d{2}-\d{2})$/); return (Date.parse(m[2]) - Date.parse(m[1])) / 864e5; });
+    assert.ok(spans.length >= 4 && spans.every(x => x <= 13), "höchstens 14 Tage je Anfrage: " + spans);
+  } finally { await s.close(); }
 });
