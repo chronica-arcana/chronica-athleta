@@ -1,7 +1,7 @@
 import {html, useState, useEffect, useMemo} from "../../vendor/preact-htm.js";
 import {Seg, Spinner, Option, SportMark, INTENSITY_TXT, sessionLine} from "./common.js";
 import {state, createPlan, ai, aiAvailable, toast, today, addDays, EVENT_PRESETS, PICKABLE_SPORTS, SPORTS} from "../store.js";
-import {generatePlan, normalizeGoal, defaultTitle} from "../../engine/planner.js";
+import {generatePlan, normalizeGoal, defaultTitle, designBrief, sanitizeDesign} from "../../engine/planner.js";
 import {DAY_SHORT, fmtDay, fmtShort} from "../../engine/dates.js";
 import {kindInfo} from "../../engine/catalog.js";
 
@@ -41,7 +41,7 @@ export function Wizard({onClose, first}) {
   const [g, setG] = useState({text: "", goalType: "health", sports: [], primary: null, event: {preset: "run_10k", date: "", name: ""}, weeks: 12, level: "intermediate",
     currentWeeklyMinutes: 120, daysPerWeek: 3, minutesPerSession: 45, preferredDays: [], startDate: today(), equipment: "none", injury: false, limitations: "", strengthPerWeek: undefined, followUps: []});
   const [step, setStep] = useState(0), [busy, setBusy] = useState(false), [aiNote, setAiNote] = useState("");
-  const [questions, setQuestions] = useState(null), [coach, setCoach] = useState(null), [preview, setPreview] = useState(null);
+  const [questions, setQuestions] = useState(null), [coach, setCoach] = useState(null), [preview, setPreview] = useState(null), [design, setDesign] = useState(null);
   const [short, setShort] = useState(false), [covered, setCovered] = useState({}), [edit, setEdit] = useState(null); // Kurzmodus: KI hat Angaben aus dem Freitext erkannt
   const set = patch => setG(prev => ({...prev, ...patch}));
   const isEvent = g.goalType === "event";
@@ -78,15 +78,27 @@ export function Wizard({onClose, first}) {
     if (cur !== "preview") return;
     let cancelled = false;
     try {
-      const goal = normalizeGoal({...draftGoal(), startDate: g.startDate});
-      const res = generatePlan(goal, {today: today()});
+      let goal = normalizeGoal({...draftGoal(), startDate: g.startDate});
+      let res = generatePlan(goal, {today: today()});
       setPreview(res);
       setCoach(null);
-      if (aiAvailable()) ai("plan_summary", {goal: {...goal, followUps: g.followUps, text: g.text.slice(0, 300)}, title: res.plan.title,
-        phases: res.plan.meta.phases.map(p => ({name: p.name, weeks: p.toWeek - p.fromWeek + 1})), week: res.sessions.filter(s => s.week === 1).map(s => ({kind: s.kind, min: s.durationMin}))})
+      setDesign(null);
+      const summarize = (gl, r) => ai("plan_summary", {goal: {...gl, design: undefined, followUps: g.followUps, text: g.text.slice(0, 300)}, title: r.plan.title,
+        phases: r.plan.meta.phases.map(p => ({name: p.name, weeks: p.toWeek - p.fromWeek + 1})), week: r.sessions.filter(s => s.week === 1).map(s => ({kind: s.kind, min: s.durationMin}))})
         .then(c => { if (!cancelled) setCoach({title: String(c.title || "").slice(0, 70), summary: String(c.summary || "").slice(0, 700), tips: (c.tips || []).slice(0, 4).map(t => String(t).slice(0, 180))}); })
         .catch(() => { if (!cancelled) setCoach({}); });
-      else setCoach({});
+      if (aiAvailable()) {
+        // Schritt 1: KI schlägt den Wochenaufbau je Phase vor, die Engine prüft ihn (Sicherheitsregeln) und fällt sonst auf den Standard zurück.
+        ai("plan_design", {goal: {...goal, design: undefined, followUps: g.followUps, text: g.text.slice(0, 300)}, phasen: designBrief(goal, res)})
+          .then(d => {
+            if (cancelled) return;
+            const design = sanitizeDesign(d && d.phases);
+            if (design) {
+              const g2 = normalizeGoal({...goal, design}), r2 = generatePlan(g2, {today: today()});
+              if (r2.plan.meta.designPhases && r2.plan.meta.designPhases.length) { goal = g2; res = r2; setPreview(r2); setDesign({design, rationale: String(d.rationale || "").slice(0, 400), phases: r2.plan.meta.designPhases}); }
+            }
+          }).catch(() => {}).then(() => { if (!cancelled) summarize(goal, res); });
+      } else setCoach({});
     } catch (e) { toast("Plan konnte nicht erstellt werden: " + e.message, "error"); }
     return () => { cancelled = true; };
   }, [cur]);
@@ -102,7 +114,7 @@ export function Wizard({onClose, first}) {
     setBusy(true);
     try {
       const followUps = g.followUps.filter(f => f.a);
-      await createPlan({...normalizeGoal({...draftGoal(), startDate: g.startDate}), followUps, text: g.text.slice(0, 300)}, {title: coach && coach.title || undefined, summary: coach && coach.summary, tips: coach && coach.tips, ai: !!(coach && coach.summary)});
+      await createPlan({...normalizeGoal({...draftGoal(), startDate: g.startDate, design: design && design.design}), followUps, text: g.text.slice(0, 300)}, {title: coach && coach.title || undefined, summary: coach && coach.summary, tips: coach && coach.tips, ai: !!(coach && coach.summary)});
       toast("Plan erstellt.", "info"); onClose();
     } catch (e) { toast(e.message, "error"); setBusy(false); }
   };
@@ -166,6 +178,7 @@ export function Wizard({onClose, first}) {
         return html`<div class="stack gap-lg"><div><span class="label">Dein Plan</span><h1 style="margin-top:6px">${coach && coach.title || p.title}</h1>
           <p class="sub">${fmtDay(p.startDate)} – ${fmtDay(p.endDate)} · ${p.meta.phases.reduce((a, x) => a + x.toWeek - x.fromWeek + 1, 0)} Wochen · ${preview.sessions.length} Einheiten</p></div>
           ${coach === null ? html`<div class="card stack"><div class="skeleton" style="width:90%"></div><div class="skeleton" style="width:70%"></div></div>` : coach.summary && html`<div class="card stack tight"><span class="label">Coach</span><p>${coach.summary}</p>${coach.tips && coach.tips.length ? html`<ul style="margin:6px 0 0;padding-left:18px" class="small muted">${coach.tips.map(t => html`<li>${t}</li>`)}</ul>` : ""}</div>`}
+          ${design && html`<div class="note"><b>KI-Wochenaufbau</b> (von der Engine auf Sicherheitsregeln geprüft)${design.rationale ? ": " + design.rationale : ""}</div>`}
           ${p.meta.warnings.map(w => html`<div class="note warn">${w}</div>`)}
           <div class="section"><span class="label">Phasen</span><div class="list">${p.meta.phases.map(ph => html`<div class="li"><div class="grow"><div class="t">${ph.name}</div><div class="s">${ph.focus}</div></div><span class="tag">${ph.toWeek - ph.fromWeek + 1} Wo.</span></div>`)}</div></div>
           ${first1 && html`<div class="section"><span class="label">Deine erste Einheit</span><div class="list"><div class="li"><span class="bar" style=${`background:${SPORTS[first1.sport].color}`}></span><div class="grow"><div class="t">${first1.title}</div><div class="s">${fmtShort(first1.date)} · ${sessionLine(first1)} · ${INTENSITY_TXT[first1.intensity]}</div></div></div></div></div>`}

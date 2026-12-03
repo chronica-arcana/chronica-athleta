@@ -61,9 +61,15 @@ function qualityLevel(goal, phaseKey, weekIdx, deload) {
   return 2;
 }
 function qualityKind(sport, q, weekIdx, phaseKey) {
-  const t = {run: "run_tempo", bike: "bike_tempo"}, i = {run: "run_intervals", bike: "bike_intervals"};
-  if (q >= 2 && (phaseKey === "peak" || weekIdx % 2 === 1)) return i[sport];
-  return t[sport];
+  const odd = weekIdx % 2 === 1;
+  if (sport === "run") {
+    if (phaseKey === "peak" || (q >= 2 && odd && phaseKey !== "foundation")) return odd && q < 2 ? "run_hills" : "run_intervals";
+    if (phaseKey === "foundation" || phaseKey === "base" || (typeof phaseKey === "string" && phaseKey[0] === "r")) return odd ? "run_hills" : "run_fartlek";
+    return odd ? "run_fartlek" : "run_tempo";
+  }
+  if (phaseKey === "peak" || (q >= 2 && odd)) return "bike_intervals";
+  if (phaseKey === "foundation" || phaseKey === "base") return "bike_cadence";
+  return odd ? "bike_cadence" : "bike_tempo";
 }
 
 function slotsFor(sport, count, q, goal, weekIdx, phaseKey) {
@@ -74,10 +80,12 @@ function slotsFor(sport, count, q, goal, weekIdx, phaseKey) {
     const easy = sport === "run" ? easyRun : "bike_easy", long = sport + "_long";
     const quality = q > 0 ? qualityKind(sport, q, weekIdx, phaseKey) : null;
     const oneOff = goal.event && goal.level !== "beginner" && weekIdx % 2 === 0 ? long : easy;
-    const order = count === 1 ? [oneOff] : count === 2 ? (quality ? [quality, long] : [easy, long]) : [long, quality || easy, easy, easy, easy];
+    const alt = weekIdx % 2 === 1 && quality && q >= 2 ? quality : null; // zweite Qualitätseinheit nur in jeder zweiten Woche
+    const order = count === 1 ? [oneOff] : count === 2 ? (quality ? [quality, long] : [easy, long]) : [long, quality || easy, alt || easy, easy, easy];
     for (let i = 0; i < count; i++) out.push(order[i] || easy);
   } else if (sport === "swim") {
-    const order = ["swim_endurance", "swim_technique", q >= 2 ? "swim_intervals" : "swim_technique", "swim_technique"];
+    const odd = weekIdx % 2 === 1;
+    const order = odd ? ["swim_technique", "swim_endurance", q >= 1 ? "swim_intervals" : "swim_technique", "swim_technique"] : ["swim_endurance", q >= 1 ? "swim_intervals" : "swim_technique", "swim_technique", "swim_endurance"];
     for (let i = 0; i < count; i++) out.push(order[i] || "swim_technique");
   } else if (sport === "football") {
     // Fußball besteht aus mehreren Bausteinen: Technik (T), Ausdauer (E), Schnelligkeit/Agilität (A), Kondition mit Intensität (C).
@@ -88,7 +96,7 @@ function slotsFor(sport, count, q, goal, weekIdx, phaseKey) {
     if (shift && order.length > 2) { const x = order[1]; order[1] = order[2]; order[2] = x; }
     for (let i = 0; i < count; i++) out.push(order[i % order.length]);
   } else if (sport === "climb") {
-    const order = ["climb_easy", q > 0 ? "climb_hard" : "climb_easy", "climb_easy"];
+    const order = weekIdx % 2 ? ["climb_endurance", q > 0 ? "climb_hard" : "climb_easy", "climb_easy"] : ["climb_easy", q > 0 ? "climb_hard" : "climb_easy", "climb_endurance"];
     for (let i = 0; i < count; i++) out.push(order[i] || "climb_easy");
   } else if (sport === "cardio") {
     const order = ["cardio_easy", q >= 2 ? "cardio_intervals" : "cardio_easy", "cardio_easy"];
@@ -110,7 +118,10 @@ function strengthKinds(S, goal, weekIdx = 0) {
   const only = goal.sports.includes("strength") && goal.sports.length === 1 || goal.primary === "strength" || goal.primary === "football";
   if (S <= 0) return [];
   if (S === 1) { const cyc = goal.primary === "football" ? ["strength_lower", "strength_full"] : ["strength_full", "strength_lower", "strength_full", "strength_upper"]; return [cyc[weekIdx % cyc.length]]; } // abwechslungsreich statt jede Woche dieselbe Einheit
-  if (S === 2) return only ? ["strength_lower", "strength_upper"] : ["strength_full", "strength_core"];
+  if (S === 2) {
+    const pairs = only ? [["strength_lower", "strength_upper"], ["strength_full", "strength_core"]] : [["strength_full", "strength_core"], ["strength_lower", "strength_upper"]];
+    return pairs[weekIdx % 2];
+  }
   return ["strength_lower", "strength_upper", "strength_full", "strength_core"].slice(0, S);
 }
 
@@ -126,17 +137,60 @@ function allocate(R, sports, primary) {
 
 const MULT = {football_endurance: 1.1, football_agility: 0.9, run_long: 1.6, bike_long: 1.7, swim_endurance: 1.1, run_intervals: 0.9, bike_intervals: 0.9, strength_core: 0.7, strength_lower: 1, football_skills: 1.3,
   football_conditioning: 1.2, team_match: 1.5, mobility: 0.7, walk: 1.2};
-const CAP = {run_long: 150, bike_long: 240, swim_endurance: 75, strength_full: 70, strength_lower: 70, strength_upper: 70, strength_core: 45, mobility: 45, football_skills: 100, football_conditioning: 80, football_endurance: 70, football_agility: 60, climb_easy: 120, climb_hard: 90};
+const CAP = {run_long: 150, run_hills: 60, run_fartlek: 70, bike_cadence: 90, climb_endurance: 90, bike_long: 240, swim_endurance: 75, strength_full: 70, strength_lower: 70, strength_upper: 70, strength_core: 45, mobility: 45, football_skills: 100, football_conditioning: 80, football_endurance: 70, football_agility: 60, climb_easy: 120, climb_hard: 90};
 function minutesFor(kind, typical, factor) {
   if (kind === "strength_snack") return 20;
   const m = typical * (MULT[kind] || 1) * factor;
   return round5(clamp(m, 15, CAP[kind] || 150));
 }
 
-const LIGHT = {swim_endurance: "swim_technique", swim_intervals: "swim_technique", football_conditioning: "football_skills", football_agility: "football_skills", team_match: "football_skills", climb_hard: "climb_easy", cardio_intervals: "cardio_easy"};
+const LIGHT = {run_fartlek: "run_easy", run_hills: "run_easy", bike_cadence: "bike_easy", climb_endurance: "climb_easy", swim_endurance: "swim_technique", swim_intervals: "swim_technique", football_conditioning: "football_skills", football_agility: "football_skills", team_match: "football_skills", climb_hard: "climb_easy", cardio_intervals: "cardio_easy"};
 function lightKind(kind) { return LIGHT[kind] || kind.replace(/_(tempo|intervals|long)$/, "_easy"); }
 
+// KI-Vorschlag für den Wochenaufbau prüfen. design: {phaseKey: [kinds] | [[kinds], [kinds]]} (mehrere Wochenvarianten wechseln sich ab).
+// Liefert nur die Wochen zurück, die alle Sicherheitsregeln einhalten; alles andere übernimmt der regelbasierte Planer.
+export function hardLimit(goal, phaseKey, weekIdx = 0) {
+  if (goal.mode === "return" && /^r[1-3]$/.test(phaseKey)) return 0;
+  const q = qualityLevel(goal, phaseKey, weekIdx, false);
+  if (goal.level === "beginner") return Math.max(1, q);
+  return q + (goal.sports.includes("football") ? 1 : 0) + (goal.level === "advanced" ? 1 : 0);
+}
+// Datenblock für die KI: Phasen, Tage pro Woche, erlaubte harte Einheiten, Standardwoche des regelbasierten Planers
+export function designBrief(goal, res) {
+  return res.plan.meta.phases.map(p => ({key: p.key, name: p.name, wochen: p.toWeek - p.fromWeek + 1, tage: goal.daysPerWeek, maxHart: hardLimit(goal, p.key, p.fromWeek),
+    standardwoche: res.sessions.filter(x => x.week === p.fromWeek).map(x => x.kind)}));
+}
+export function validateWeek(kinds, goal, N, phaseKey, weekIdx = 0) {
+  if (!Array.isArray(kinds) || kinds.length !== N) return false;
+  const allowed = new Set([...goal.sports, "mobility"]);
+  let hard = 0, str = 0;
+  for (const k of kinds) {
+    if (typeof k !== "string" || !KINDS[k] || k === "strength_snack" || k === "run_walkrun") return false;
+    const info = KINDS[k];
+    if (!allowed.has(info.sport)) return false;
+    if (info.sport === "strength") str++;
+    if (info.quality || info.intensity === "hard" || k === "team_match") hard++;
+  }
+  if (hard > hardLimit(goal, phaseKey, weekIdx)) return false;
+  const maxStrength = Number.isFinite(goal.strengthPerWeek) ? goal.strengthPerWeek : 3;
+  if (str > maxStrength) return false;
+  for (const sp of goal.sports) if (sp !== "mobility" && sp !== "walk" && sp !== "strength" && N > goal.sports.length && !kinds.some(k => KINDS[k].sport === sp)) return false;
+  if (goal.sports.includes("strength") && goal.primary === "strength" && str === 0) return false;
+  return true;
+}
+export function designWeek(goal, N, phaseKey, weekIdx) {
+  const d = goal.design && goal.design[phaseKey];
+  if (!Array.isArray(d) || !d.length) return null;
+  const variants = Array.isArray(d[0]) ? d : [d];
+  const kinds = variants[weekIdx % variants.length];
+  return validateWeek(kinds, goal, N, phaseKey, weekIdx) ? kinds : null;
+}
+
 export function compose(goal, N, weekIdx, phaseKey, deload) {
+  const dk = designWeek(goal, N, phaseKey, weekIdx);
+  if (dk) {
+    return dk.map((k, i) => { const info = kindInfo(k); return {kind: deload ? lightKind(k) : k, priority: info.group === "strength" ? "support" : info.key ? "key" : (k === "mobility" || i > 0) ? "optional" : "support", design: true}; });
+  }
   const q = qualityLevel(goal, phaseKey, weekIdx, deload);
   const S = deload ? Math.min(strengthCount(goal, N), 1 + (goal.sports.includes("strength") ? 1 : 0)) : strengthCount(goal, N);
   const sKinds = strengthKinds(S, goal, weekIdx);
@@ -259,7 +313,19 @@ export function normalizeGoal(g) {
   if (!goal.primary || !goal.sports.includes(goal.primary)) goal.primary = goal.sports[0];
   goal.daysPerWeek = clamp(Math.round(goal.daysPerWeek), 1, 7);
   goal.minutesPerSession = clamp(Math.round(goal.minutesPerSession), 15, 180);
+  if (goal.design) goal.design = sanitizeDesign(goal.design);
+  if (!goal.design) delete goal.design;
   return goal;
+}
+export function sanitizeDesign(d) {
+  if (!d || typeof d !== "object" || Array.isArray(d)) return null;
+  const out = {};
+  for (const [key, v] of Object.entries(d).slice(0, 12)) {
+    if (!/^[a-z0-9_]{1,16}$/.test(key) || !Array.isArray(v)) continue;
+    const variants = (Array.isArray(v[0]) ? v : [v]).slice(0, 2).map(w => w.slice(0, 7).filter(k => typeof k === "string" && KINDS[k]));
+    if (variants.every(w => w.length)) out[key] = variants.length === 1 ? variants[0] : variants;
+  }
+  return Object.keys(out).length ? out : null;
 }
 const KINDS_SPORTS = new Set(["run", "bike", "swim", "strength", "football", "climb", "cardio", "mobility", "walk"]);
 
@@ -336,7 +402,7 @@ export function generatePlan(rawGoal, opts = {}) {
       const load = Math.round(built.durationMin * info.loadPerMin);
       weekLoad += load;
       sessions.push({id: uuid(), planId, date, week: wf.idx, kind: item.kind, sport: info.sport, title: built.title, durationMin: built.durationMin,
-        intensity: info.intensity, load, priority: item.priority, status: "planned", blocks: built.blocks, exercises: built.exercises, flow: built.flow, flowKey: built.flowKey, ctx, source: "plan", log: null});
+        intensity: info.intensity, load, priority: item.priority, status: "planned", designed: item.design ? true : undefined, blocks: built.blocks, exercises: built.exercises, flow: built.flow, flowKey: built.flowKey, ctx, source: "plan", log: null});
     }
     if (isEventWeek) {
       const mins = (goal.event.minutes) || (preset && preset.minutes[goal.level]) || 90;
@@ -352,6 +418,6 @@ export function generatePlan(rawGoal, opts = {}) {
   sessions.sort((a, b) => a.date.localeCompare(b.date));
   const endDate = eventDate || addDays(week0, W * 7 - 1);
   const plan = {id: planId, title: goal.title || defaultTitle(goal), status: "active", startDate, endDate, goal,
-    meta: {phases, weekTargets, targets: {}, debt: {strength: 0}, notes: [], warnings, mode: goal.mode, source: "engine", coachSummary: ""}};
+    meta: {phases, weekTargets, targets: {}, debt: {strength: 0}, notes: [], warnings, mode: goal.mode, source: "engine", coachSummary: "", designPhases: [...new Set(sessions.filter(x => x.ctx && x.designed).map(x => x.ctx.phaseKey))]}};
   return {plan, sessions};
 }

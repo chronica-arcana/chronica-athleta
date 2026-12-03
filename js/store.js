@@ -181,6 +181,7 @@ export async function createPlan(goal, extras = {}) {
   if (extras.summary) plan.meta.coachSummary = extras.summary;
   if (extras.tips) plan.meta.coachTips = extras.tips;
   plan.meta.source = extras.ai ? "ki" : "engine";
+  if (plan.meta.designPhases && plan.meta.designPhases.length) plan.meta.source = "ki";
   for (const old of state.plans.filter(p => p.status === "active")) { const o = {...old, status: "archived"}; state.plans = state.plans.map(p => p.id === o.id ? o : p); await state.adapter.savePlan(o); }
   state.plans = [...state.plans, plan]; state.sessions = [...state.sessions, ...sessions]; emit();
   await state.adapter.savePlan(plan); await state.adapter.saveSessions(sessions);

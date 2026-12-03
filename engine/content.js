@@ -72,6 +72,17 @@ export function buildSession(kind, minutes, ctx = {}) {
       out.blocks = [B("Haupteil", `${m} Min gleichmäßig ${kind === "run_long" ? "laufen" : "fahren"}, ${rpe.easy}. Am Ende nicht schneller werden müssen – Ziel ist die Dauer.`),
         B("Tipp", "Trinken/Verpflegen ab ca. 60 Min üben, wie im Wettkampf.")];
       break;
+    case "run_fartlek":
+      out.blocks = [WARM(10, "locker einlaufen"), B("Haupteil", `${Math.max(4, Math.round((m - 15) / 4))} × (ca. 1–2 Min zügig / 2–3 Min locker) – nach Gefühl, z. B. bis zum nächsten Baum oder zur nächsten Laterne. ${rpe.moderate}`), COOL(5)];
+      break;
+    case "run_hills": {
+      const reps = Math.max(5, Math.min(10, Math.round((m - 20) / 3)));
+      out.blocks = [WARM(10), B("Haupteil", `${reps} × 30–45 s bergauf kräftig laufen (${rpe.hard}), locker zurückgehen/-traben`), B("Tipp", "Aufrechter Oberkörper, kurze Schritte, Arme aktiv. Alternativ Treppen."), COOL(5)];
+      break;
+    }
+    case "bike_cadence":
+      out.blocks = [WARM(10, "locker einrollen"), B("Haupteil", `${Math.max(3, Math.round((m - 15) / 8))} × (4 Min hohe Trittfrequenz 95–105 U/min im leichten Gang / 4 Min lockerer Gang) und 2 × 5 Min Kraftausdauer mit 55–65 U/min im schweren Gang bergauf. ${rpe.moderate}`), COOL(5)];
+      break;
     case "run_tempo": case "bike_tempo": {
       const q = qualityScheme(m, false), v = kind === "run_tempo" ? "laufen" : "fahren";
       out.blocks = [WARM(10), B("Haupteil", `${q.reps} × ${q.len} Min zügig ${v} (${rpe.moderate}, „angenehm hart“) / ${q.rec} Min locker`), COOL(5)];
@@ -120,6 +131,9 @@ export function buildSession(kind, minutes, ctx = {}) {
       break;
     case "climb_easy":
       out.blocks = [WARM(10, "leichte Boulder, Schultern und Finger langsam aufwärmen"), B("Haupteil", `${Math.max(10, m - 20)} Min Boulder im unteren bis mittleren Schwierigkeitsgrad: viele Routen, saubere Fußarbeit, Bewegungsqualität vor Schwierigkeit`), COOL(10)];
+      break;
+    case "climb_endurance":
+      out.blocks = [WARM(10, "leicht klettern, Schultern mobilisieren"), B("Haupteil", `${Math.max(3, Math.round((m - 20) / 10))} × 4 Min Dauerklettern an leichten Routen/Traversen (Griffe nicht pumpen lassen) mit 4 Min Pause. ${rpe.moderate}`), COOL(5, "Dehnung Unterarme/Schultern")];
       break;
     case "climb_hard":
       out.blocks = [WARM(15, "stufenweise steigern, Finger und Schultern gut vorbereiten"), B("Haupteil", `${Math.max(10, m - 30)} Min Projekte: 4–6 Versuche nahe am Limit mit 3–4 Min Pause, Qualität statt Menge`), COOL(10)];

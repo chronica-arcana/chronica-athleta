@@ -21,6 +21,9 @@ export const KINDS = {
   run_long:      K("run", "cardio", "easy", "Langer Lauf", "🏃", 1.1, {key: true, long: true}),
   run_tempo:     K("run", "cardio", "moderate", "Tempolauf", "⚡", 1.7, {key: true, quality: true}),
   run_intervals: K("run", "cardio", "hard", "Intervall-Lauf", "🔥", 2.2, {key: true, quality: true}),
+  run_fartlek:   K("run", "cardio", "moderate", "Fahrtspiel", "🌀", 1.4, {quality: true}),
+  run_hills:     K("run", "cardio", "hard", "Bergläufe / Steigerungen", "⛰️", 1.9, {key: true, quality: true}),
+  bike_cadence:   K("bike", "cardio", "moderate", "Trittfrequenz & Kraftausdauer (Rad)", "🌀", 1.3, {quality: true}),
   bike_easy:      K("bike", "cardio", "easy", "Lockere Radeinheit", "🚴", 0.9),
   bike_long:      K("bike", "cardio", "easy", "Lange Ausfahrt", "🚴", 1.0, {key: true, long: true}),
   bike_tempo:     K("bike", "cardio", "moderate", "Tempo / Schwelle (Rad)", "⚡", 1.6, {key: true, quality: true}),
@@ -39,6 +42,7 @@ export const KINDS = {
   football_conditioning: K("football", "skill", "hard", "Fußball-Kondition", "🔥", 2.0, {key: true, quality: true}),
   team_match:            K("football", "skill", "hard", "Spiel / Mannschaftstraining", "🏟️", 2.0, {key: true}),
   climb_easy: K("climb", "skill", "moderate", "Bouldern (Technik & Volumen)", "🧗", 1.2),
+  climb_endurance: K("climb", "skill", "moderate", "Bouldern (Ausdauer / Traversen)", "🧗", 1.4),
   climb_hard: K("climb", "skill", "hard", "Bouldern (Projekte & Kraft)", "🧗", 1.8, {key: true, quality: true}),
   cardio_easy:      K("cardio", "cardio", "easy", "Lockeres Cardio", "❤️‍🔥", 0.9),
   cardio_intervals: K("cardio", "cardio", "hard", "Cardio-Intervalle", "🔥", 2.0, {key: true, quality: true}),
@@ -54,7 +58,7 @@ export const sportOfKind = kind => kindInfo(kind).sport;
 export const PICKABLE_SPORTS = ["run", "bike", "swim", "strength", "football", "climb", "cardio", "mobility", "walk"];
 export const kindsOfSport = sport => Object.keys(KINDS).filter(k => KINDS[k].sport === sport && k !== "strength_snack" && k !== "run_walkrun");
 // Eine Stufe entschärfen, falls zwei harte Einheiten direkt aufeinander folgen
-export const DOWNGRADE = {run_intervals: "run_tempo", run_tempo: "run_easy", bike_intervals: "bike_tempo", bike_tempo: "bike_easy",
+export const DOWNGRADE = {run_hills: "run_fartlek", run_fartlek: "run_easy", bike_cadence: "bike_easy", climb_endurance: "climb_easy", run_intervals: "run_tempo", run_tempo: "run_easy", bike_intervals: "bike_tempo", bike_tempo: "bike_easy",
   swim_intervals: "swim_endurance", swim_endurance: "swim_technique", football_conditioning: "football_skills", football_agility: "football_skills",
   team_match: "football_skills", climb_hard: "climb_easy", cardio_intervals: "cardio_easy"};
 
