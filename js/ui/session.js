@@ -103,17 +103,45 @@ export function MoveSheet({session, onClose}) {
   return html`<${Sheet} title="Verschieben auf" onClose=${onClose}><div class="grid2">${days.map(d => html`<${Option} compact=${true} sel=${d === session.date} onClick=${async () => { await S.move(session.id, d); onClose(); }}>${fmtShort(d)}<//>`)}</div><//>`;
 }
 export function AddSheet({date, onClose}) {
+  const [mode, setMode] = useState("tpl");
   const [sport, setSport] = useState("run"), [kind, setKind] = useState(null), [d, setD] = useState(date || S.today()), [min, setMin] = useState(null), [done, setDone] = useState(false);
   const kinds = kindsOfSport(sport), chosen = kind && kinds.includes(kind) ? kind : kinds[0], typ = sport === "strength" ? null : S.typicalFor(sport);
   return html`<${Sheet} title="Training hinzufügen" onClose=${onClose}><div class="stack">
+    <${Seg} options=${[{value: "tpl", label: "Aus Vorlage"}, {value: "manual", label: "Selbst bauen"}]} value=${mode} onChange=${setMode} />
+    ${mode === "manual" ? html`<${ManualBuilder} date=${d} onDate=${setD} onClose=${onClose} />` : html`
     <p class="muted small">Etwas Spontanes vor? Der Plan gleicht die Wochenbelastung automatisch aus. Laufen, Radfahren, Schwimmen & Co. werden nach dem Training <b>automatisch aus Garmin</b> übernommen, du musst nichts eintragen. Nur Krafttraining loggst du selbst.</p>
     <${Seg} options=${S.sportsByUse(PICKABLE_SPORTS).map(s => ({value: s, label: SPORTS[s].label}))} value=${sport} onChange=${v => { setSport(v); setKind(null); setMin(null); }} />
     <div class="choices">${kinds.map(k => html`<${Option} sel=${chosen === k} onClick=${() => setKind(k)}><div class="ot">${KINDS[k].label}</div><div class="tiny muted">${INTENSITY_TXT[KINDS[k].intensity]}</div><//>`)}</div>
     <div class="grid2"><label class="field">Datum<input type="date" value=${d} onChange=${e => setD(e.target.value)} /></label><label class="field">Dauer (Min)<input type="number" inputmode="numeric" min="5" max="400" value=${min ?? (typ ? typ.minutes : 40)} onInput=${e => setMin(+e.target.value)} /></label></div>
     ${typ && html`<p class="tiny muted">Typisch für dich laut Garmin: ${typ.minutes} Min${typ.distanceKm ? ", " + String(typ.distanceKm).replace(".", ",") + " km" : ""}.</p>`}
     <label class="check"><input type="checkbox" checked=${done} onChange=${e => setDone(e.target.checked)} /><span>Schon erledigt${sport !== "strength" ? " (ohne Garmin)" : ""}</span></label>
-    <button class="btn primary block" onClick=${async () => { const m = min ?? (typ ? typ.minutes : 40); await S.addSession({date: d, kind: chosen, minutes: m, done, log: done ? {durationMin: m} : null}); onClose(); }}>Hinzufügen</button></div><//>`;
+    <button class="btn primary block" onClick=${async () => { const m = min ?? (typ ? typ.minutes : 40); await S.addSession({date: d, kind: chosen, minutes: m, done, log: done ? {durationMin: m} : null}); onClose(); }}>Hinzufügen</button>`}</div><//>`;
 }
+// Training komplett selbst zusammenstellen: Name, Datum, Dauer, beliebige Übungen (Kraft, Körpergewicht, Zeit, Ausdauer) mit Sätzen/Wiederholungen
+function ManualBuilder({date, onDate, onClose}) {
+  const [title, setTitle] = useState(""), [min, setMin] = useState(45), [notes, setNotes] = useState(""), [list, setList] = useState([]), [picker, setPicker] = useState(false), [busy, setBusy] = useState(false);
+  const upd = (i, patch) => setList(p => p.map((e, k) => k === i ? {...e, ...patch} : e));
+  const move = (i, dlt) => setList(p => { const a = p.slice(), j = i + dlt; if (j < 0 || j >= a.length) return p; [a[i], a[j]] = [a[j], a[i]]; return a; });
+  const kind = list.length && list.every(e => e.type === "cardio") ? (list[0].sport === "bike" ? "bike_easy" : "run_easy") : "strength_full";
+  const num = (v, lo, hi) => Math.min(hi, Math.max(lo, Math.round(Number(v)) || lo));
+  return html`<p class="muted small">Stell dein Training Übung für Übung zusammen. Es wird genau so gespeichert und kann wie jede andere Einheit geloggt werden. Der Plan berücksichtigt die Belastung.</p>
+    <label class="field">Name<input type="text" maxlength="60" placeholder="z. B. Push-Tag oder Heimtraining" value=${title} onInput=${e => setTitle(e.target.value)} /></label>
+    <div class="grid2"><label class="field">Datum<input type="date" value=${date} onChange=${e => onDate(e.target.value)} /></label><label class="field">Dauer (Min)<input type="number" inputmode="numeric" min="5" max="300" value=${min} onInput=${e => setMin(e.target.value)} /></label></div>
+    <div class="stack tight"><span class="label">Übungen</span>
+      ${list.length === 0 && html`<div class="note">Noch keine Übung. Füge unten die erste hinzu.</div>`}
+      ${list.map((e, i) => html`<div class="ex stack tight" key=${i}>
+        <div class="row between"><div class="bold">${e.name}</div><div class="row" style="gap:4px"><button class="btn ghost sm" aria-label="Nach oben" disabled=${i === 0} onClick=${() => move(i, -1)}>↑</button><button class="btn ghost sm" aria-label="Nach unten" disabled=${i === list.length - 1} onClick=${() => move(i, 1)}>↓</button><button class="btn ghost sm" aria-label=${"Entfernen " + e.name} onClick=${() => setList(p => p.filter((_, k) => k !== i))}>✕</button></div></div>
+        ${e.type === "cardio" ? html`<p class="tiny muted">Zeit und Distanz trägst du beim Loggen ein.</p>` : html`<div class="grid2">
+          <label class="field">Sätze<input type="number" inputmode="numeric" value=${e.sets} onInput=${ev => upd(i, {sets: num(ev.target.value, 1, 10)})} /></label>
+          ${e.type === "time" ? html`<label class="field">Sekunden<input type="number" inputmode="numeric" value=${e.repMin} onInput=${ev => upd(i, {repMin: num(ev.target.value, 5, 600), repMax: num(ev.target.value, 5, 600)})} /></label>`
+            : html`<label class="field">Wdh. (von–bis)<span class="row" style="gap:6px"><input type="number" inputmode="numeric" value=${e.repMin} onInput=${ev => upd(i, {repMin: num(ev.target.value, 1, 50)})} /><input type="number" inputmode="numeric" value=${e.repMax} onInput=${ev => upd(i, {repMax: num(ev.target.value, 1, 50)})} /></span></label>`}</div>`}
+      </div>`)}
+      <button class="btn block" onClick=${() => setPicker(true)}><${Icon} name="plus" size=${16} /> Übung hinzufügen</button></div>
+    <label class="field">Notizen (optional)<input type="text" maxlength="300" value=${notes} onInput=${e => setNotes(e.target.value)} /></label>
+    ${picker && html`<${AddExerciseSheet} have=${list.map(e => e.name)} onClose=${() => setPicker(false)} onPick=${ex => { setList(p => [...p, ex]); setPicker(false); }} />`}
+    <button class="btn primary block" disabled=${busy || list.length === 0 || date < "2000-01-01"} onClick=${async () => { setBusy(true); try { await S.addSession({date, kind, minutes: num(min, 5, 300), raiseTarget: true, custom: {title, exercises: list, notes}}); onClose(); } catch (e) { S.toast(e.message, "error"); setBusy(false); } }}>Training speichern</button>`;
+}
+
 export function AvailabilitySheet({ws, onClose}) {
   const t = S.today(), sess = S.planSessions().filter(s => weekStart(s.date) === ws && s.status === "planned" && s.date >= t);
   const [sel, setSel] = useState(() => [...new Set(sess.map(s => dow(s.date)))]);

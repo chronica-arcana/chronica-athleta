@@ -30,6 +30,7 @@ const ctxFor = (w, s) => ({...s.ctx, tier: undefined, equipment: s.ctx && s.ctx.
 
 function rebuild(w, s, minutes) {
   const info = kindInfo(s.kind);
+  if (s.custom) { s.durationMin = round5(minutes); s.sport = info.sport; s.intensity = info.intensity; s.load = baseLoad(s); return; } // selbst gebaute Einheit: Inhalt bleibt unverändert
   const built = buildSession(s.kind, minutes, {...s.ctx, addon: s.addon, flowKey: s.flowKey});
   s.durationMin = built.durationMin; s.blocks = built.blocks; s.flow = built.flow; s.flowKey = built.flowKey;
   if (s.kind === "mobility") s.title = built.title;
@@ -191,7 +192,7 @@ export function swapSession(plan, sessions, id, newKind, minutes, today) {
   if (!s.origKind) s.origKind = s.kind;
   if (from.group === "strength" && to.group !== "strength" && !s.debtCounted) { s.debtCounted = true; w.P.meta.debt.strength = Math.min(1, (w.P.meta.debt.strength || 0) + 1); }
   const eq = round5(clamp(s.load / to.loadPerMin, s.durationMin * 0.6, s.durationMin * 1.3));
-  s.kind = newKind; s.title = to.label; s.sport = to.sport; s.locked = true; s.source = "swapped";
+  s.kind = newKind; s.title = to.label; s.sport = to.sport; s.locked = true; s.source = "swapped"; s.custom = false;
   if (from.key && !to.key) s.priority = "support";
   if (to.key && s.priority !== "key") s.priority = "support";
   s.addon = undefined;
@@ -232,7 +233,7 @@ export function scaleSession(plan, sessions, id, factor, today) {
   rebalance(null, null, today, {_w: w});
   return finish(w);
 }
-export function addSession(plan, sessions, {date, kind, minutes, done = false, log = null, source = "adhoc", raiseTarget = false}, today) {
+export function addSession(plan, sessions, {date, kind, minutes, done = false, log = null, source = "adhoc", raiseTarget = false, custom = null}, today) {
   const w = work(plan, sessions), info = kindInfo(kind);
   const last = sessions.length ? sessions[sessions.length - 1] : null;
   const base = sessions.filter(s => weekStart(s.date) === weekStart(date))[0] || last;
@@ -242,6 +243,15 @@ export function addSession(plan, sessions, {date, kind, minutes, done = false, l
   const s = {id: uuid(), planId: plan.id, date, week: weekIndexOf(plan, date), kind, sport: info.sport, title: built.title, durationMin: built.durationMin, intensity: info.intensity,
     load: Math.round(built.durationMin * info.loadPerMin), priority: "optional", status: done ? "done" : "planned", blocks: built.blocks,
     exercises: built.exercises.map(e => ({...e, target: (plan.meta.targets || {})[e.name]})), flow: built.flow, flowKey: built.flowKey, ctx, source, log: done ? (log || {durationMin: built.durationMin}) : null, locked: true, baseMinutes: built.durationMin};
+  if (custom) {
+    const cx = (custom.exercises || []).slice(0, 20).filter(e => e && String(e.name || "").trim()).map(e => ({name: String(e.name).trim().slice(0, 60), type: ["weight", "reps", "time", "cardio"].includes(e.type) ? e.type : "reps",
+      sets: clamp(Math.round(e.sets) || 3, 1, 10), repMin: Math.max(0, Math.round(e.repMin) || 0), repMax: Math.max(0, Math.round(e.repMax) || 0), cue: String(e.cue || "").slice(0, 120), ...(e.sport ? {sport: e.sport} : {})}));
+    s.custom = true; s.title = String(custom.title || "").trim().slice(0, 60) || "Eigenes Training";
+    s.exercises = cx.map(e => ({...e, target: e.type === "cardio" ? undefined : (plan.meta.targets || {})[e.name]}));
+    s.blocks = custom.notes && String(custom.notes).trim() ? [{label: "Notizen", text: String(custom.notes).trim().slice(0, 400)}] : [];
+    s.flow = undefined; s.flowKey = undefined;
+    if (done) s.log = log || {durationMin: m};
+  }
   w.S.set(s.id, s); w.touch(s.id);
   const ws = weekStart(date);
   // Nur Wochen innerhalb des Plans bekommen ein Wochenziel (sonst erfüllt eine einzelne Aktivität ihr eigenes Ziel trivial)

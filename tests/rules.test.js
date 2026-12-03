@@ -181,3 +181,24 @@ test("Fußball-Plan ist abwechslungsreich: Technik, Ausdauer, Schnelligkeit, Kon
   const ret = generatePlan({...goal, sports: ["football", "strength"], primary: "football", mode: "return", injury: true, weeks: 16}, {planId: "g"});
   const late = ret.sessions.filter(s => s.week >= 8).map(s => s.kind); assert.ok(late.includes("football_endurance") && late.includes("football_agility"), "Rückkehr: spätere Phasen bringen Ausdauer und Agilität");
 });
+
+test("Training komplett selbst bauen: Inhalt bleibt exakt erhalten, auch nach Neuberechnung", () => {
+  let st = generatePlan({...goal, sports: ["strength", "run"], primary: "strength", mode: "performance", injury: false, weeks: 8}, {planId: "m"});
+  const date = addDays(TODAY, 2);
+  const custom = {title: "  Push-Tag  ", notes: "Schulter warm machen", exercises: [
+    {name: "Bankdrücken", type: "weight", sets: 4, repMin: 6, repMax: 8}, {name: "Plank", type: "time", sets: 3, repMin: 45, repMax: 45},
+    {name: "Joggen (indoor)", type: "cardio", sport: "run", sets: 1}, {name: "", type: "reps", sets: 3}, {name: "X".repeat(100), type: "bogus", sets: 99, repMin: -4}]};
+  const res = addSession(st.plan, st.sessions, {date, kind: "strength_full", minutes: 50, custom, raiseTarget: true}, TODAY); st = apply(st, res);
+  let s = st.sessions.find(x => x.custom);
+  assert.ok(s && s.title === "Push-Tag" && s.date === date && s.source === "adhoc" && s.locked);
+  assert.deepEqual(s.exercises.map(e => e.name), ["Bankdrücken", "Plank", "Joggen (indoor)", "X".repeat(60)], "leere Namen verworfen, Namen gekürzt");
+  assert.equal(s.exercises[0].sets, 4); assert.equal(s.exercises[3].sets, 10, "Sätze begrenzt"); assert.equal(s.exercises[3].type, "reps");
+  assert.equal(s.blocks[0].text, "Schulter warm machen"); assert.ok(s.load > 0);
+  // erneutes Rebalancing / Anpassung ändert den Inhalt nicht
+  st = apply(st, rebalance(st.plan, st.sessions, addDays(TODAY, 1)));
+  s = st.sessions.find(x => x.custom);
+  assert.deepEqual(s.exercises.map(e => e.name), ["Bankdrücken", "Plank", "Joggen (indoor)", "X".repeat(60)]); assert.equal(s.title, "Push-Tag");
+  // ohne Namen: Standardtitel
+  const r2 = addSession(st.plan, st.sessions, {date: addDays(TODAY, 3), kind: "strength_full", minutes: 30, custom: {exercises: [{name: "Kniebeuge", type: "weight", sets: 3, repMin: 8, repMax: 10}]}}, TODAY);
+  assert.ok(apply(st, r2).sessions.some(x => x.title === "Eigenes Training"));
+});
