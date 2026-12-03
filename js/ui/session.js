@@ -3,6 +3,8 @@ import {loadDraft, saveDraft, clearDraft, hasContent} from "../drafts.js";
 import {Sheet, Seg, Icon, SportMark, INTENSITY_TXT, Option, Row, fmtNum} from "./common.js";
 import * as S from "../store.js";
 import {SPORTS, KINDS, kindInfo, kindsOfSport, PICKABLE_SPORTS, EXERCISES, EQUIPMENT_TIERS} from "../../engine/catalog.js";
+import {MuscleMap, SessionMuscles} from "./muscles.js";
+import {musclesOfSession} from "../../engine/muscles.js";
 import {exerciseGuide} from "../../engine/exercise-guide.js";
 import {fmtShort, addDays, DAY_SHORT, dow, weekStart} from "../../engine/dates.js";
 
@@ -65,7 +67,7 @@ export function LogSheet({session, onClose}) {
     ${ex.type !== "cardio" && html`<div class="row" style="gap:6px"><button class="btn ghost sm" onClick=${() => i < base0 ? setMore(p => ({...p, [i]: (p[i] || 0) + 1})) : setExtra(p => p.map((x, k) => k === i - base0 ? {...x, sets: x.sets + 1} : x))}>+ Satz</button>
       ${(i < base0 ? (more[i] || 0) > 0 : ex.sets > 1) && html`<button class="btn ghost sm" onClick=${() => { const cnt = ex.sets + (i < base0 ? (more[i] || 0) : 0); setSets(p => { const arr = (p[i] || []).slice(0, cnt - 1); return {...p, [i]: arr}; }); if (i < base0) setMore(p => ({...p, [i]: (p[i] || 0) - 1})); else setExtra(p => p.map((x, k) => k === i - base0 ? {...x, sets: x.sets - 1} : x)); }}>− Satz</button>`}</div>`}</div>`; });
   return html`<${Sheet} title=${result ? "Auswertung" : "Training loggen"} onClose=${onClose}>
-    ${result && html`<div class="stack"><${AnalysisCard} a=${S.state.sessions.find(x => x.id === s.id)?.analysis || result} sessionId=${s.id} /><button class="btn primary block" onClick=${onClose}>Fertig</button></div>`}
+    ${result && html`<div class="stack"><${SessionMuscles} s=${S.state.sessions.find(x => x.id === s.id) || s} done=${true} /><${AnalysisCard} a=${S.state.sessions.find(x => x.id === s.id)?.analysis || result} sessionId=${s.id} /><button class="btn primary block" onClick=${onClose}>Fertig</button></div>`}
     ${!result && html`<div class="stack">
       <div><${SportMark} s=${s} /><div class="bold" style="font-size:1.1rem;margin-top:4px">${s.title}</div><div class="small muted">${fmtShort(s.date)} · geplant ${s.durationMin} Min</div></div>
       ${restored && html`<div class="note">Dein Entwurf wurde wiederhergestellt.</div>`}
@@ -137,6 +139,7 @@ function ManualBuilder({date, onDate, onClose}) {
             : html`<label class="field">Wdh. (von–bis)<span class="row" style="gap:6px"><input type="number" inputmode="numeric" value=${e.repMin} onInput=${ev => upd(i, {repMin: num(ev.target.value, 1, 50)})} /><input type="number" inputmode="numeric" value=${e.repMax} onInput=${ev => upd(i, {repMax: num(ev.target.value, 1, 50)})} /></span></label>`}</div>`}
       </div>`)}
       <button class="btn block" onClick=${() => setPicker(true)}><${Icon} name="plus" size=${16} /> Übung hinzufügen</button></div>
+    <${MuscleMap} load=${musclesOfSession({kind, exercises: list, durationMin: Number(min) || 45}, {})} title="Das wird trainiert" />
     <label class="field">Notizen (optional)<input type="text" maxlength="300" value=${notes} onInput=${e => setNotes(e.target.value)} /></label>
     ${picker && html`<${AddExerciseSheet} have=${list.map(e => e.name)} onClose=${() => setPicker(false)} onPick=${ex => { setList(p => [...p, ex]); setPicker(false); }} />`}
     <button class="btn primary block" disabled=${busy || list.length === 0 || date < "2000-01-01"} onClick=${async () => { setBusy(true); try { await S.addSession({date, kind, minutes: num(min, 5, 300), raiseTarget: true, custom: {title, exercises: list, notes}}); onClose(); } catch (e) { S.toast(e.message, "error"); setBusy(false); } }}>Training speichern</button>`;
@@ -223,6 +226,7 @@ export function SessionSheet({id, onClose}) {
     ${(s.flow || []).length > 0 && html`<div class="stack tight"><span class="label">Ablauf</span><div>${s.flow.map(p => html`<div class="ex"><div class="row between"><div class="bold">${p.name}</div><span class="tag">${p.label}</span></div><div class="small muted">${p.cue}</div></div>`)}</div></div>`}
     ${(s.exercises || []).length > 0 && html`<div class="stack tight"><span class="label">Übungen</span><div>${s.exercises.map((e, ei) => html`<div class="ex"><div class="row between"><div class="bold">${e.name}</div><span class="tag">${exTag(e)}</span></div><div class="small muted">${e.type === "cardio" ? cardioText(s.log && s.log.sets && s.log.sets[ei]) : e.cue}</div>${e.type !== "cardio" && loggedText(s.log && s.log.sets && s.log.sets[ei]) && html`<div class="small"><b>Eingetragen:</b> ${loggedText(s.log.sets[ei])}</div>`}${e.target && html`<div class="target">Ziel: ${tgtLabel(e.target)}</div>`}<${ExerciseGuide} name=${e.name} /></div>`)}</div></div>`}
     ${s.addon && s.addon.exercises && html`<div class="stack tight"><span class="label">Kraft-Snack · ${s.addon.minutes} Min</span><div>${s.addon.exercises.map(e => html`<div class="ex"><div class="bold">${e.name}</div><div class="small muted">${e.sets} × ${e.repMin}–${e.repMax} · ${e.cue}</div><${ExerciseGuide} name=${e.name} /></div>`)}</div></div>`}
+    ${!skipped && html`<${SessionMuscles} s=${s} done=${isDone} />`}
     ${isDone && s.analysis && html`<${AnalysisCard} a=${s.analysis} sessionId=${s.id} />`}
     ${!skipped && html`<button class="btn primary block" onClick=${() => setSub("log")}>${isDone ? "Log ansehen oder ändern" : "Training loggen"}</button>`}
     ${!isDone && !skipped && html`<div class="list"><${Row} title="Etwas anderes machen" onClick=${() => setSub("swap")} /><${Row} title="Verschieben" onClick=${() => setSub("move")} />
