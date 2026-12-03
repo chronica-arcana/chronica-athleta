@@ -232,7 +232,7 @@ export function scaleSession(plan, sessions, id, factor, today) {
   rebalance(null, null, today, {_w: w});
   return finish(w);
 }
-export function addSession(plan, sessions, {date, kind, minutes, done = false, log = null, source = "adhoc"}, today) {
+export function addSession(plan, sessions, {date, kind, minutes, done = false, log = null, source = "adhoc", raiseTarget = false}, today) {
   const w = work(plan, sessions), info = kindInfo(kind);
   const last = sessions.length ? sessions[sessions.length - 1] : null;
   const base = sessions.filter(s => weekStart(s.date) === weekStart(date))[0] || last;
@@ -246,9 +246,46 @@ export function addSession(plan, sessions, {date, kind, minutes, done = false, l
   const ws = weekStart(date);
   // Nur Wochen innerhalb des Plans bekommen ein Wochenziel (sonst erfüllt eine einzelne Aktivität ihr eigenes Ziel trivial)
   if (w.P.meta.weekTargets[ws] == null && ws >= weekStart(plan.startDate) && date <= plan.endDate) w.P.meta.weekTargets[ws] = s.load;
+  if (raiseTarget && !done && w.P.meta.weekTargets[ws] != null) w.P.meta.weekTargets[ws] += s.load; // gewollte Zusatzeinheit: das Wochenziel wächst mit, sonst würde der Plan sie wieder wegkürzen
   w.note(done ? `„${s.title}“ als erledigt eingetragen.` : `„${s.title}“ hinzugefügt.`);
   rebalance(null, null, today, {_w: w});
   return finish(w);
+}
+/* ---------- Wiederkehrende Einheiten (z. B. vom Coach: "jede Woche eine Einheit Schnelligkeit") ---------- */
+const mergeRes = (state, res) => { const m = new Map(state.sessions.map(s => [s.id, s])); res.sessions.forEach(s => m.set(s.id, s)); res.removed.forEach(id => m.delete(id)); return {plan: res.plan, sessions: [...m.values()]}; };
+function bestDay(sessions, ws, kind, today, end, rules) {
+  const info = kindInfo(kind), hardish = info.intensity === "hard" || info.quality, byDate = new Map();
+  sessions.filter(s => s.status !== "skipped").forEach(s => (byDate.get(s.date) || byDate.set(s.date, []).get(s.date)).push(s));
+  let best = null;
+  for (let d = 0; d < 7; d++) {
+    const date = addDays(ws, d); if (date < today || date > end) continue;
+    if ((rules || []).some(r => matchRule(r, kind, date))) continue;
+    const here = byDate.get(date) || []; if (here.length >= 2) continue;
+    let sc = here.length * 4 + here.reduce((a, s) => a + (kindInfo(s.kind).intensity === "hard" ? 3 : 0), 0);
+    for (const dd of [-1, 1]) for (const s of byDate.get(addDays(date, dd)) || []) { const i = kindInfo(s.kind); if (hardish && (i.intensity === "hard" || i.quality)) sc += 5; if (i.group === "strength" && info.group === "strength") sc += 2; if (i.sport === info.sport && info.sport !== "mobility") sc += 1; }
+    if (!best || sc < best.sc) best = {sc, date};
+  }
+  return best && best.date;
+}
+export function addRecurring(plan, sessions, {kind, perWeek = 1, weeks = 6, minutes}, today) {
+  const out = {plan, sessions: [], removed: [], notes: []};
+  if (!KINDS[kind] || kind === "event") return out;
+  const info = kindInfo(kind), goalMin = (plan.goal && plan.goal.minutesPerSession) || 45, round5n = n => Math.round(n / 5) * 5;
+  const mins = Math.max(15, Math.min(120, Math.round(minutes) || (info.group === "recovery" ? 30 : info.group === "strength" ? Math.min(goalMin, 60) : goalMin)));
+  perWeek = Math.max(1, Math.min(3, Math.round(perWeek) || 1)); weeks = Math.max(1, Math.min(26, Math.round(weeks) || 6));
+  let cur = {plan, sessions}; const touched = new Map(); let added = 0;
+  for (let i = 0; i < weeks && added < 40; i++) {
+    const ws = addDays(weekStart(today), i * 7); if (ws > plan.endDate) break;
+    for (let k = 0; k < perWeek; k++) {
+      const date = bestDay(cur.sessions, ws, kind, today, plan.endDate, cur.plan.meta.rules); if (!date) break;
+      const res = addSession(cur.plan, cur.sessions, {date, kind, minutes: round5n(mins), source: "coach", raiseTarget: true}, today);
+      cur = mergeRes(cur, res); res.sessions.forEach(s => touched.set(s.id, s)); added++;
+    }
+  }
+  out.plan = cur.plan; out.sessions = [...touched.values()].map(x => cur.sessions.find(y => y.id === x.id) || x);
+  out.notes = [added ? `${added}× „${info.label}“ in den Plan aufgenommen (${perWeek}× pro Woche, ${mins} Min).` : "Es war kein passender freier Tag im Plan."];
+  out.count = added;
+  return out;
 }
 export function deleteSession(plan, sessions, id, today) {
   const w = work(plan, sessions); const s = w.S.get(id); if (!s) return finish(w);

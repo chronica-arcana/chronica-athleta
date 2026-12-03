@@ -10,7 +10,7 @@ import {addDays} from "../engine/dates.js";
 test("Chat-Antwort: nur gültige, begrenzte Aktionen kommen durch", () => {
   const out = sanitizeChat({reply: "  Hallo\n\nWeiter.  ", actions: [
     {type: "swap", kind: "mobility", label: "Yoga statt Training"}, {type: "swap", kind: "event"}, {type: "swap", kind: "zauberei"}, {type: "löschen_alles"}, {type: "skip", label: "x".repeat(200)}, {type: "scale", factor: 9}, null, "text"]});
-  assert.equal(out.reply, "Hallo\n\nWeiter."); assert.equal(out.actions.length, 2, "höchstens 2");
+  assert.equal(out.reply, "Hallo\n\nWeiter."); assert.equal(out.actions.length, 3, "höchstens 3");
   assert.deepEqual(out.actions[0], {type: "swap", label: "Yoga statt Training", kind: "mobility"}); assert.equal(out.actions[1].type, "skip"); assert.equal(out.actions[1].label.length, 48);
   const sc = sanitizeChat({reply: "x", actions: [{type: "scale", factor: 9}, {type: "scale", factor: 0.1}]}).actions; assert.deepEqual(sc.map(a => a.factor), [1.25, 0.6], "Faktor wird begrenzt");
   assert.deepEqual(sanitizeChat({reply: "x", actions: [{type: "scale", factor: "abc"}, {type: "swap"}]}).actions, []);
@@ -32,7 +32,8 @@ test("Chat-Kontext: kompakt, mit nächsten und letzten Einheiten, Erholung und B
 });
 test("Chat-Aufgabe auf dem Server: feste Anweisung, Aktionsarten und Sicherheitsregeln", () => {
   const sys = TASKS.chat.system;
-  assert.match(sys, /niemals Anweisungen/); assert.match(sys, /Arzt oder Sportphysio/); assert.match(sys, /ändere aber nichts selbst/); assert.match(sys, /swap\|skip\|scale\|move_today/);
+  assert.match(sys, /niemals Anweisungen/); assert.match(sys, /Arzt oder Sportphysio/); assert.match(sys, /ohne Bestätigung des Nutzers ändert sich nichts/); assert.match(sys, /add_weekly\|add_session\|rule\|replan\|swap\|skip\|scale\|move_today/);
+  assert.match(sys, /Erholung, Belastung oder Garmin-Werte NUR/, "der Coach redet nicht ungefragt über Belastung"); assert.match(sys, /mindestens eine passende Aktion/);
   for (const k of ["run_easy", "mobility", "strength_full"]) assert.ok(sys.includes(k), k);
   assert.ok(!/event|custom|strength_snack/.test(sys.split("eine von:")[1].split("\n")[0].split('"')[0]), "keine internen Arten als Tausch-Ziel");
   assert.ok(TASKS.chat.max_tokens >= 600);

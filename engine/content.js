@@ -105,6 +105,14 @@ export function buildSession(kind, minutes, ctx = {}) {
     case "football_skills":
       out.blocks = [WARM(10, "locker bewegen, Ballkontrolle, Passspiel"), B("Technik", `${Math.round((m - 20) * 0.5)} Min Pass- und Annahmeformen (beide Füße, kurz → lang)`), B("Koordination", `${Math.round((m - 20) * 0.5)} Min Dribbling, Ballführung, Torschuss-Technik`), COOL(10)];
       break;
+    case "football_endurance":
+      out.blocks = [WARM(10, "locker einlaufen, Mobilisation"), B("Haupteil", caution ? `${Math.max(15, m - 15)} Min lockeres Dauerlaufen oder zügiges Gehen/Radfahren im Gesprächstempo (${rpe.easy})` : `${Math.max(20, m - 15)} Min Dauerlauf im Gesprächstempo (${rpe.easy}), alle 10 Min 1 Min etwas zügiger (Fahrtspiel)`), COOL(5)];
+      break;
+    case "football_agility":
+      out.blocks = caution
+        ? [WARM(12, "Lauf-ABC, Mobilisation, Aktivierung"), B("Haupteil", `${Math.max(10, m - 25)} Min kontrolliertes Beschleunigen und Abbremsen über 10–15 m im Wohlfühltempo, seitliche Schritte ohne harte Richtungswechsel (${rpe.easy})`), COOL(8)]
+        : [WARM(15, "Lauf-ABC, Koordinationsleiter, Aktivierung"), B("Sprint & Beschleunigung", "6 × 10–20 m Antritte, volle Erholung (Gehpause)"), B("Richtungswechsel", "4 × Slalom-/Shuttle-Läufe (5-10-5 m), 90 s Pause"), B("Sprungkraft", "3 × 5 Sprünge (Kniebeugesprung oder Hürdenhopser), kontrolliert landen"), COOL(10)];
+      break;
     case "football_conditioning":
       out.blocks = caution
         ? [WARM(10), B("Haupteil", `${Math.max(10, m - 20)} Min Ball-/Laufformen im submaximalen Tempo (keine Sprints, keine harten Richtungswechsel)`), COOL(10)]

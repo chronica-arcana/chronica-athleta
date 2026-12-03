@@ -80,8 +80,13 @@ function slotsFor(sport, count, q, goal, weekIdx, phaseKey) {
     const order = ["swim_endurance", "swim_technique", q >= 2 ? "swim_intervals" : "swim_technique", "swim_technique"];
     for (let i = 0; i < count; i++) out.push(order[i] || "swim_technique");
   } else if (sport === "football") {
-    const order = ["football_skills", q > 0 ? "football_conditioning" : "football_skills", "football_skills"];
-    for (let i = 0; i < count; i++) out.push(order[i] || "football_skills");
+    // Fußball besteht aus mehreren Bausteinen: Technik (T), Ausdauer (E), Schnelligkeit/Agilität (A), Kondition mit Intensität (C).
+    // Welche Bausteine Vorrang haben, hängt von der Phase ab; die Reihenfolge rotiert leicht, damit keine Woche der anderen gleicht.
+    const T = "football_skills", E = "football_endurance", A = "football_agility", C = q > 0 ? "football_conditioning" : E;
+    const FB = {r1: [T, T, T], r2: [T, E, T], r3: [E, T, E, T], r4: [A, T, E, T], r5: [T, C, A, T, E], foundation: [T, E, A, T, E], base: [T, E, A, T, E], build: [C, T, A, E, T], peak: [A, C, T, E, T], taper: [T, A, T]};
+    const order = (FB[phaseKey] || FB.build).slice(), shift = weekIdx % 2 ? 1 : 0;
+    if (shift && order.length > 2) { const x = order[1]; order[1] = order[2]; order[2] = x; }
+    for (let i = 0; i < count; i++) out.push(order[i % order.length]);
   } else if (sport === "climb") {
     const order = ["climb_easy", q > 0 ? "climb_hard" : "climb_easy", "climb_easy"];
     for (let i = 0; i < count; i++) out.push(order[i] || "climb_easy");
@@ -101,10 +106,10 @@ function strengthCount(goal, N) {
   if (hasStrength) return N >= 5 ? 2 : 1;
   return N >= 5 ? 2 : N >= 3 ? 1 : 0;
 }
-function strengthKinds(S, goal) {
+function strengthKinds(S, goal, weekIdx = 0) {
   const only = goal.sports.includes("strength") && goal.sports.length === 1 || goal.primary === "strength" || goal.primary === "football";
   if (S <= 0) return [];
-  if (S === 1) return ["strength_full"];
+  if (S === 1) { const cyc = goal.primary === "football" ? ["strength_lower", "strength_full"] : ["strength_full", "strength_lower", "strength_full", "strength_upper"]; return [cyc[weekIdx % cyc.length]]; } // abwechslungsreich statt jede Woche dieselbe Einheit
   if (S === 2) return only ? ["strength_lower", "strength_upper"] : ["strength_full", "strength_core"];
   return ["strength_lower", "strength_upper", "strength_full", "strength_core"].slice(0, S);
 }
@@ -119,22 +124,22 @@ function allocate(R, sports, primary) {
   return sports.map((s, i) => ({sport: s, count: counts[i]})).filter(x => x.count > 0);
 }
 
-const MULT = {run_long: 1.6, bike_long: 1.7, swim_endurance: 1.1, run_intervals: 0.9, bike_intervals: 0.9, strength_core: 0.7, strength_lower: 1, football_skills: 1.3,
+const MULT = {football_endurance: 1.1, football_agility: 0.9, run_long: 1.6, bike_long: 1.7, swim_endurance: 1.1, run_intervals: 0.9, bike_intervals: 0.9, strength_core: 0.7, strength_lower: 1, football_skills: 1.3,
   football_conditioning: 1.2, team_match: 1.5, mobility: 0.7, walk: 1.2};
-const CAP = {run_long: 150, bike_long: 240, swim_endurance: 75, strength_full: 70, strength_lower: 70, strength_upper: 70, strength_core: 45, mobility: 45, football_skills: 100, football_conditioning: 80, climb_easy: 120, climb_hard: 90};
+const CAP = {run_long: 150, bike_long: 240, swim_endurance: 75, strength_full: 70, strength_lower: 70, strength_upper: 70, strength_core: 45, mobility: 45, football_skills: 100, football_conditioning: 80, football_endurance: 70, football_agility: 60, climb_easy: 120, climb_hard: 90};
 function minutesFor(kind, typical, factor) {
   if (kind === "strength_snack") return 20;
   const m = typical * (MULT[kind] || 1) * factor;
   return round5(clamp(m, 15, CAP[kind] || 150));
 }
 
-const LIGHT = {swim_endurance: "swim_technique", swim_intervals: "swim_technique", football_conditioning: "football_skills", team_match: "football_skills", climb_hard: "climb_easy", cardio_intervals: "cardio_easy"};
+const LIGHT = {swim_endurance: "swim_technique", swim_intervals: "swim_technique", football_conditioning: "football_skills", football_agility: "football_skills", team_match: "football_skills", climb_hard: "climb_easy", cardio_intervals: "cardio_easy"};
 function lightKind(kind) { return LIGHT[kind] || kind.replace(/_(tempo|intervals|long)$/, "_easy"); }
 
 export function compose(goal, N, weekIdx, phaseKey, deload) {
   const q = qualityLevel(goal, phaseKey, weekIdx, deload);
   const S = deload ? Math.min(strengthCount(goal, N), 1 + (goal.sports.includes("strength") ? 1 : 0)) : strengthCount(goal, N);
-  const sKinds = strengthKinds(S, goal);
+  const sKinds = strengthKinds(S, goal, weekIdx);
   const endSports = goal.sports.filter(s => s !== "strength");
   const R = N - sKinds.length;
   const items = sKinds.map(k => ({kind: k, priority: "support"}));
@@ -204,7 +209,6 @@ export function assignDays(items, dates) {
 function pickYogaSlot(goal, wf, rows, ws, candidateDows, startDate, eventDate) {
   if (goal.autoYoga === false || rows.some(r => kindInfo(r.item.kind).group === "recovery")) return null;
   const strengthN = rows.filter(r => kindInfo(r.item.kind).group === "strength").length, heavy = rows.filter(r => kindInfo(r.item.kind).key).length;
-  if (!(goal.mode === "return" || goal.mode === "health" || wf.deload || wf.phaseKey === "taper" || strengthN >= 2 || heavy >= 2)) return null;
   const used = new Set(rows.map(r => r.date)), byDate = new Map(rows.map(r => [r.date, r]));
   const free = candidateDows.map(d => addDays(ws, d)).filter(d => d >= startDate && !used.has(d) && (!eventDate || d < eventDate));
   if (!free.length) return null;

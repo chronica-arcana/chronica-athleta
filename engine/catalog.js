@@ -34,6 +34,8 @@ export const KINDS = {
   strength_core:  K("strength", "strength", "easy", "Rumpf & Prävention", "🧱", 0.9),
   strength_snack: K("strength", "strength", "moderate", "Kraft-Snack (kurz)", "🏋️", 1.3),
   football_skills:       K("football", "skill", "moderate", "Technik & Ball", "⚽", 1.3),
+  football_endurance:    K("football", "cardio", "moderate", "Ausdauer (Fußball)", "🏃", 1.2),
+  football_agility:      K("football", "skill", "moderate", "Schnelligkeit & Agilität", "⚡", 1.5, {quality: true}),
   football_conditioning: K("football", "skill", "hard", "Fußball-Kondition", "🔥", 2.0, {key: true, quality: true}),
   team_match:            K("football", "skill", "hard", "Spiel / Mannschaftstraining", "🏟️", 2.0, {key: true}),
   climb_easy: K("climb", "skill", "moderate", "Bouldern (Technik & Volumen)", "🧗", 1.2),
@@ -53,7 +55,7 @@ export const PICKABLE_SPORTS = ["run", "bike", "swim", "strength", "football", "
 export const kindsOfSport = sport => Object.keys(KINDS).filter(k => KINDS[k].sport === sport && k !== "strength_snack" && k !== "run_walkrun");
 // Eine Stufe entschärfen, falls zwei harte Einheiten direkt aufeinander folgen
 export const DOWNGRADE = {run_intervals: "run_tempo", run_tempo: "run_easy", bike_intervals: "bike_tempo", bike_tempo: "bike_easy",
-  swim_intervals: "swim_endurance", swim_endurance: "swim_technique", football_conditioning: "football_skills",
+  swim_intervals: "swim_endurance", swim_endurance: "swim_technique", football_conditioning: "football_skills", football_agility: "football_skills",
   team_match: "football_skills", climb_hard: "climb_easy", cardio_intervals: "cardio_easy"};
 
 // Übungsbibliothek. tier: 0 = nur Körpergewicht/Zuhause, 1 = Kurzhanteln/Bänder, 2 = Fitnessstudio
@@ -81,6 +83,8 @@ export const EXERCISES = [
   {name: "Superman / Reverse Fly", pattern: "pull2", tier: 0, type: "reps", cue: "Schulterblätter aktiv, Nacken lang."},
   {name: "Rudern vorgebeugt (Kurzhanteln)", pattern: "pull2", tier: 1, type: "weight", cue: "Hüfte nach hinten, Rücken gerade."},
   {name: "Rudern am Kabel", pattern: "pull2", tier: 2, type: "weight", cue: "Brust raus, Schulterblätter zusammenziehen."},
+  {name: "Nordic Curl (assistiert)", pattern: "hamstring", tier: 0, type: "reps", cue: "Knie fixieren, Oberkörper langsam nach vorn absenken, mit den Händen abfangen und hochdrücken."},
+  {name: "Copenhagen Plank", pattern: "adductor", tier: 0, type: "time", cue: "Seitstütz mit dem oberen Bein auf einer Bank, Hüfte hoch, Leiste aktiv."},
   {name: "Plank", pattern: "core", tier: 0, type: "time", cue: "Rippen unten, Gesäß fest, nicht durchhängen."},
   {name: "Dead Bug", pattern: "core2", tier: 0, type: "reps", cue: "Unterer Rücken bleibt am Boden."},
   {name: "Seitstütz", pattern: "core3", tier: 0, type: "time", cue: "Körper in einer Linie, Hüfte hoch."},
@@ -91,8 +95,8 @@ export const EXERCISES = [
 export const EQUIPMENT_TIERS = {none: 0, dumbbell: 1, gym: 2};
 export const FOCUS_PATTERNS = {
   strength_full:  ["squat", "hinge", "push", "pull", "core", "lunge", "calves"],
-  strength_lower: ["squat", "hinge", "lunge", "calves", "core", "core2"],
+  strength_lower: ["squat", "hinge", "lunge", "hamstring", "adductor", "calves", "core"],
   strength_upper: ["push", "pull", "push2", "pull2", "core", "core3"],
-  strength_core:  ["core", "core2", "core3", "hinge", "lunge"],
+  strength_core:  ["core", "adductor", "core2", "core3", "hamstring", "lunge"],
   strength_snack: ["squat", "push", "pull", "core"]
 };

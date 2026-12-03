@@ -11,7 +11,7 @@ import {computeGame, newRecords} from "../engine/game.js";
 import {routeOf, newStops} from "../engine/journeys.js";
 import {applyReadiness, importGarminActivities, countManualCardio} from "../engine/auto.js";
 import {kindInfo, SPORTS, PICKABLE_SPORTS} from "../engine/catalog.js";
-import {todayISO, uuid, addDays, weekStart} from "../engine/dates.js";
+import {todayISO, uuid, addDays, weekStart, diffDays} from "../engine/dates.js";
 import {pruneDrafts} from "./drafts.js";
 
 export const state = {phase: "loading", adapter: null, user: null, plans: [], sessions: [], garmin: {activities: [], daily: []}, link: null,
@@ -187,6 +187,19 @@ export async function createPlan(goal, extras = {}) {
   await housekeeping(); emit();
   return plan;
 }
+// Plan ab heute mit geänderten Eckdaten neu aufsetzen (aus dem Coach-Chat). Der bisherige Plan bleibt archiviert, dauerhafte Regeln werden übernommen.
+export async function replanFromChat(patch) {
+  const p = activePlan(); if (!p) throw new Error("Es gibt keinen aktiven Plan.");
+  const g = {...p.goal}; delete g.startDate;
+  if (patch.sports && patch.sports.length) { g.sports = patch.sports; if (!g.sports.includes(g.primary)) g.primary = g.sports[0]; }
+  if (patch.daysPerWeek) g.daysPerWeek = patch.daysPerWeek;
+  if (patch.minutesPerSession) g.minutesPerSession = patch.minutesPerSession;
+  if (!(g.event && g.event.date)) g.weeks = Math.max(4, Math.ceil(diffDays(p.endDate, today()) / 7));
+  const rules = (p.meta.rules || []).filter(r => !r.until || r.until >= today());
+  const np = await createPlan(g, {title: p.title, summary: p.meta.coachSummary, tips: p.meta.coachTips});
+  for (const r of rules) await addPlanRule({kinds: r.kinds, sports: r.sports, from: r.from, until: r.until, replaceWith: r.replaceWith, label: r.label});
+  return np;
+}
 export async function renamePlan(id, title) {
   const t = String(title || "").trim().slice(0, 80), p = state.plans.find(x => x.id === id); if (!t || !p || t === p.title) return;
   const np = {...p, title: t}; state.plans = state.plans.map(x => x.id === id ? np : x); emit();
@@ -264,6 +277,9 @@ export async function askCoach(history, question) {
 }
 // Vorgeschlagene Änderung der nächsten Einheit ausführen (erst nach Bestätigung durch den Nutzer)
 export async function applyChatAction(a) {
+  if (a.type === "add_weekly") return run((p, s) => A.addRecurring(p, s, {kind: a.kind, perWeek: a.perWeek, weeks: a.weeks, minutes: a.minutes}, today()));
+  if (a.type === "add_session") return run((p, s) => A.addSession(p, s, {date: a.date, kind: a.kind, minutes: a.minutes, raiseTarget: true, source: "coach"}, today()));
+  if (a.type === "replan") return replanFromChat(a);
   if (a.type === "rule") return addPlanRule({kinds: a.kinds, sports: a.sports, from: a.from, until: a.until, replaceWith: a.replace, label: a.label});
   const next = nextSession(); if (!next) throw new Error("Es ist keine kommende Einheit geplant.");
   if (a.type === "swap") return swap(next.id, a.kind);

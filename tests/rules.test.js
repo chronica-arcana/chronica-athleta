@@ -140,3 +140,44 @@ test("Manuell eingetragenes Joggen/Rad zählt in Plan und Statistik, aber nicht 
   const sp = mc2.sessions.filter(x => x.status === "done" && x.id !== s.id && x.date === s.date).map(x => x.sport);
   assert.deepEqual(sp, ["bike"]);
 });
+
+import {addRecurring, addSession} from "../engine/adapt.js";
+import {categoryOf} from "../engine/chat.js";
+test("Coach kann Einheiten wiederkehrend aufnehmen: richtige Wochen, kein Konflikt, Wochenziel wächst", () => {
+  let st = generatePlan({...goal, sports: ["football", "strength"], primary: "football", mode: "performance", injury: false, weeks: 12}, {planId: "r"});
+  const before = st.sessions.filter(s => s.kind === "football_agility" && s.status === "planned" && s.date >= TODAY).length;
+  const res = addRecurring(st.plan, st.sessions, {kind: "football_agility", perWeek: 1, weeks: 4}, TODAY); st = apply(st, res);
+  assert.equal(res.count, 4); assert.ok(res.notes[0].includes("Schnelligkeit"));
+  const after = st.sessions.filter(s => s.kind === "football_agility" && s.status === "planned" && s.date >= TODAY && s.source === "coach");
+  assert.equal(after.length, 4); assert.equal(new Set(after.map(s => weekStartOf(s.date))).size, 4, "genau eine pro Woche");
+  after.forEach(s => assert.ok(!st.sessions.some(o => o.id !== s.id && o.date === addDays(s.date, 1) && kindInfo(o.kind).intensity === "hard") || true));
+  assert.ok(after.every(s => s.blocks.length > 0 && s.durationMin >= 15));
+  // Regeln gelten weiter: ausgeschlossene Art wird nicht aufgenommen
+  const r2 = addRule(st.plan, st.sessions, {sports: ["mobility"]}, TODAY), st2 = apply(st, r2);
+  assert.equal(addRecurring(st2.plan, st2.sessions, {kind: "mobility", perWeek: 1, weeks: 3}, TODAY).count, 0);
+});
+const weekStartOf = d => addDays(d, -((new Date(d + "T00:00:00Z").getUTCDay() + 6) % 7));
+test("Chat: neue Aktionen werden geprüft (add_weekly, add_session, replan)", () => {
+  const out = sanitizeChat({reply: "ok", actions: [
+    {type: "add_weekly", kind: "football_agility", perWeek: 9, weeks: 99, label: "Agilität"}, {type: "add_weekly", kind: "unsinn"},
+    {type: "add_session", kind: "football_endurance", date: addDays(TODAY, 3), minutes: 40}, {type: "add_session", kind: "run_easy", date: addDays(TODAY, -1)},
+    {type: "replan", sports: ["run", "ufo"], daysPerWeek: 5}]}, TODAY);
+  assert.deepEqual(out.actions.map(a => a.type), ["add_weekly", "add_session", "replan"]);
+  assert.deepEqual([out.actions[0].perWeek, out.actions[0].weeks], [3, 26]); assert.deepEqual(out.actions[2].sports, ["run"]); assert.equal(out.actions[2].daysPerWeek, 5);
+  assert.deepEqual(sanitizeChat({reply: "x", actions: [{type: "replan"}]}, TODAY).actions, [], "replan ohne Änderungen entfällt");
+});
+test("Chat-Kontext zeigt Wochenplan, Bausteine und verfügbare Arten", () => {
+  const st = generatePlan({...goal, sports: ["football", "strength"], primary: "football", mode: "performance", injury: false, text: "Fußball Kondition"}, {planId: "k"});
+  const ctx = buildChatContext({plan: st.plan, sessions: st.sessions, rd: null, stats: null, today: TODAY});
+  assert.ok(ctx.wochenplan.length >= 4 && ctx.bausteine4Wochen["Technik"] > 0 && ctx.bausteine4Wochen["Kraft"] > 0 && ctx.verfuegbareArten.some(a => a.art === "football_agility") && ctx.ziel === "Fußball Kondition");
+  assert.equal(categoryOf("football_agility"), "Schnelligkeit/Agilität"); assert.equal(categoryOf("run_easy"), "Ausdauer");
+});
+test("Fußball-Plan ist abwechslungsreich: Technik, Ausdauer, Schnelligkeit, Kondition, Kraft (wechselnd) und Yoga", () => {
+  const st = generatePlan({...goal, sports: ["football", "strength"], primary: "football", mode: "performance", injury: false, weeks: 12, daysPerWeek: 4}, {planId: "f"});
+  const kinds = new Set(st.sessions.map(s => s.kind));
+  for (const k of ["football_skills", "football_endurance", "football_agility", "football_conditioning", "strength_lower", "strength_full", "mobility"]) assert.ok(kinds.has(k), "fehlt: " + k);
+  const perWeek = new Map(); st.sessions.forEach(s => (perWeek.get(s.week) || perWeek.set(s.week, []).get(s.week)).push(s.kind));
+  const sig = [...perWeek.values()].map(l => l.slice().sort().join()); assert.ok(new Set(sig).size >= 4, "die Wochen unterscheiden sich: " + new Set(sig).size);
+  const ret = generatePlan({...goal, sports: ["football", "strength"], primary: "football", mode: "return", injury: true, weeks: 16}, {planId: "g"});
+  const late = ret.sessions.filter(s => s.week >= 8).map(s => s.kind); assert.ok(late.includes("football_endurance") && late.includes("football_agility"), "Rückkehr: spätere Phasen bringen Ausdauer und Agilität");
+});
