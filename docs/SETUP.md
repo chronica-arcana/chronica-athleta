@@ -81,3 +81,15 @@ Ist der Personal API Key hinterlegt, synchronisiert die App **automatisch beim �
 * Beim Auswerten werden Trainings-/Garmin-Daten an den gewählten KI-Anbieter gesendet; die Prompts liegen serverseitig in `api/ai.js`.
 * Supabase-Free-Projekte können nach längerer Inaktivität pausieren (im Dashboard wieder aktivieren).
 * Konto löschen im Profil entfernt Konto und alle Daten (CASCADE).
+
+## 5. Supabase-Keep-Alive (damit das Gratis-Projekt nicht pausiert)
+
+Supabase pausiert kostenlose Projekte bei zu wenig Aktivität. Der Workflow `.github/workflows/supabase-keepalive.yml` läuft zweimal täglich und nutzt die Plattform wie ein echter Benutzer: Funktionsaufruf, Anmeldung, Lesen echter Tabellen, Schreibzyklus, Speicher (Upload/Download), Echtzeit-Broadcast, Abmeldung (`tools/keepalive/activity.js`). Optional stellt `tools/keepalive/wake.js` ein bereits pausiertes Projekt über die Management-API wieder her. **Garantiert ist nichts:** Was Supabase als Aktivität zählt, ist nicht dokumentiert; verlässlich ist nur der Pro-Tarif.
+
+1. Falls das Projekt schon pausiert ist: im Supabase-Dashboard **Restore project**.
+2. **SQL Editor**: Inhalt von `supabase/migrations/20261209000000_keepalive.sql` einfügen → **Run** (mehrfach ausführbar).
+3. **Authentication → Users → Add user → Create new user**: E-Mail z. B. `ping@chronica-athleta.invalid`, langes Passwort, **Auto Confirm User** an.
+4. GitHub → **Settings → Secrets and variables → Actions**: `SUPABASE_URL`, `SUPABASE_ANON_KEY` (wie in Vercel), `KEEPALIVE_EMAIL`, `KEEPALIVE_PASSWORD`, optional `SUPABASE_ACCESS_TOKEN` (Supabase-Konto → Access Tokens, für die Wiederherstellung).
+5. **Actions → Supabase Keep-Alive → Run workflow** einmal von Hand starten; im Log sollten alle Schritte „OK“ zeigen.
+
+Lokal testen: `SUPABASE_URL=… SUPABASE_PUBLISHABLE_KEY=… KEEPALIVE_EMAIL=… KEEPALIVE_PASSWORD=… node tools/keepalive/activity.js` (nach `npm ci`).

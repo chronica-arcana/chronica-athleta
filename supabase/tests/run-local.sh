@@ -9,4 +9,4 @@ $RUN "$PGB/initdb" -D "$D/data" -A trust >/dev/null && $RUN "$PGB/pg_ctl" -D "$D
 trap '$RUN "$PGB/pg_ctl" -D "$D/data" stop >/dev/null' EXIT
 $RUN "$PGB/createdb" -h "$D" -p 5599 tt
 Q="$RUN psql -h $D -p 5599 -d tt -X -q"
-$Q -f "$D/stub.sql"; $Q -v ON_ERROR_STOP=1 -f "$D"/2*_init.sql; $Q -f "$D/rls.sql"
+$Q -f "$D/stub.sql"; $Q -v ON_ERROR_STOP=1 -f "$D"/2*_init.sql; $Q -v ON_ERROR_STOP=1 -f "$D"/2*_keepalive.sql; $Q -v ON_ERROR_STOP=1 -f "$D"/2*_keepalive.sql; $Q -f "$D/rls.sql"
