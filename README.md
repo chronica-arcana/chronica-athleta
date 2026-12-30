@@ -73,3 +73,12 @@ npm test                              # Engine, KI-Proxy, Store/Adapter (Node �
 * **Garmin:** Pfade stammen aus der Swagger-Übersicht der Personal API; Query-Parameter und Feldnamen der Antworten sind aus dem bekannten Garmin-Connect-Datenmodell abgeleitet und **noch nicht gegen einen echten Account bestätigt**. Der Mapper liest tolerant, der Diagnose-Button im Profil zeigt die echte Struktur. **Nutzungsbedingungen:** Garmin bietet die Personal API für den *persönlichen Gebrauch* an und schließt kommerzielle Anwendungen mit mehreren Endnutzern aus – diese App ist für private, nicht-kommerzielle Nutzung gedacht (Kreis: du/Familie). Für einen öffentlichen Dienst wäre das Garmin Connect Developer Program nötig. Keys laufen nach 30/90/180/365 Tagen ab; die Access-Tokens (24 h) holt die App bei jedem Sync neu.
 * **Kostenlose KI:** Kontingente und Modelle der Anbieter ändern sich; bei Ausfall/Limit arbeitet der Coach regelbasiert weiter.
 * **Medizinisch:** Die App ersetzt keine Untersuchung oder Freigabe durch Arzt/Sportphysio. Im Wiedereinstiegs-Modus wird nur bei dokumentiertem Schmerzwert gesteigert.
+
+## Aufrufe zählen
+
+Das Tool meldet Seitenaufrufe an Vercel Web Analytics; der Hub Chronica Atrium zeigt sie an. Es werden keine Cookies gesetzt. Suchparameter, #-Teile und Kennungen in der Adresse werden vor dem Senden entfernt.
+
+1. Vercel → Projekt → **Analytics → Enable**
+2. **Deployments** → oberster Eintrag → **Redeploy**
+
+- [ ] Nach einem Besuch der Seite erscheint in Vercel unter **Analytics** ein Aufruf.
